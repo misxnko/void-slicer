@@ -1,0 +1,66 @@
+{
+  "package_version": "0.13.1-review.1",
+  "python_tests_passed": 161,
+  "python_tests_skipped": 0,
+  "native_checks": [
+    {
+      "success": true,
+      "native_slice_ready": true,
+      "separate_settings_panel": false,
+      "cli_launch_forbidden": true,
+      "converter_access_forbidden": true,
+      "native_build_published": true,
+      "swap_count": 5,
+      "package_md5_matched": true,
+      "printer_model": "Bambu Lab A1",
+      "real_printer_used": false,
+      "network_send_invoked": false,
+      "selected_range": [
+        1,
+        1
+      ],
+      "current_plate_only": true,
+      "repeat_plate": 5,
+      "other_plates_unsliced": false,
+      "duplicate_ui_plates_verified": null,
+      "native_close_removed_job": true,
+      "core_library_sha256": "8c7b92b9c7385bc63d55213ad5c3998f3e6a2e92c59ef8d735596861f575cb06",
+      "production_plugin_sha256": "f509a9c21939cfb8ace33a182cc9296c987c0f1c0f3f3556d748fa1b4c927eab",
+      "instrumented_plugin_sha256": "9460be5f65f11edc4a07a671d417c294fe0ee66b584b80391661c55cc2d1eb3c",
+      "preseeded_test_permissions": true,
+      "hardware_validated": false
+    },
+    {
+      "success": true,
+      "native_slice_ready": true,
+      "separate_settings_panel": false,
+      "cli_launch_forbidden": true,
+      "converter_access_forbidden": true,
+      "native_build_published": true,
+      "swap_count": 5,
+      "package_md5_matched": true,
+      "printer_model": "Bambu Lab A1 mini",
+      "real_printer_used": false,
+      "network_send_invoked": false,
+      "selected_range": [
+        1,
+        1
+      ],
+      "current_plate_only": true,
+      "repeat_plate": 5,
+      "other_plates_unsliced": false,
+      "duplicate_ui_plates_verified": null,
+      "native_close_removed_job": true,
+      "core_library_sha256": "8c7b92b9c7385bc63d55213ad5c3998f3e6a2e92c59ef8d735596861f575cb06",
+      "production_plugin_sha256": "f509a9c21939cfb8ace33a182cc9296c987c0f1c0f3f3556d748fa1b4c927eab",
+      "instrumented_plugin_sha256": "9460be5f65f11edc4a07a671d417c294fe0ee66b584b80391661c55cc2d1eb3c",
+      "preseeded_test_permissions": true,
+      "hardware_validated": false
+    }
+  ],
+  "physical_print_sent": false,
+  "prior_native_ui_validation": "0.13 unchanged native executable: current-plate menu, repeat count and standard print dialog tested.",
+  "prior_native_regressions": 63,
+  "prior_targeted_cpp_cases": 11,
+  "new_native_cpp_changes": false
+}

@@ -1,0 +1,35 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Cache-Control" content="max-age=7200" />
+<title>引导_P1</title>
+<link rel="stylesheet" type="text/css" href="../../include/global.css" />	<!-- ORCA One for all-->
+<link rel="stylesheet" type="text/css" href="../css/common.css" />	
+<link rel="stylesheet" type="text/css" href="../css/dark.css" />		
+<link rel="stylesheet" type="text/css" href="1.css" />
+<script type="text/javascript" src="../../include/jquery-3.6.0.min.js"></script>
+<script type="text/javascript" src="../../include/i18n.js"></script>	
+<script type="text/javascript" src="../js/globalapi.js"></script>	
+<script type="text/javascript" src="../js/common.js"></script>
+<script type="text/javascript">
+// Void Slicer: the welcome strings come from the C++ translation table (still "Orca Slicer"); show the product name here.
+function VoidBrandText() {
+  ["Title", "STip"].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) el.textContent = el.textContent.replace(/Orca ?Slicer/g, "Void Slicer");
+  });
+}
+</script>
+</head>
+<body onLoad="TranslatePage(); VoidBrandText();">
+	<div id="SlicerIcon" style="text-align: center;">
+		<img src="../../homepage/img/void-slicer.png" style="background:#15111d; border-radius:16px; padding:18px 28px; max-width:70%;"/>
+	</div>
+	<div id="Title" data-i18n="welcome">Welcome to Void Slicer</div>
+	<div id="STip" data-i18n="setup_intro">Void Slicer will be set up in several steps. Let's start!</div>
+	<div id="BtnArea">
+	    <a id="StartBtn" class="ButtonStyleConfirm ButtonTypeChoice" href="../11/index.html" data-i18n="get_started">Get Started</a>
+	</div>
+</body>
+</html>

@@ -1,0 +1,9 @@
+INSTAGRAM / EMAIL DESCRIPTION
+
+Less file juggling. More printing.
+
+We built a PlateCycler integration for OrcaSlicer: slice all plates, set cooldown and batch options, then print using the existing printer connection and AMS settings.
+
+A small tool that removes a lot of repetitive work. Built by 3DPRINTICA.
+
+This video showcases our local review build.

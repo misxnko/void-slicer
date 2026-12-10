@@ -1,0 +1,2495 @@
+diff --git a/deps/JPEG/JPEG.cmake b/deps/JPEG/JPEG.cmake
+index b3e5b06a..f7b689ab 100644
+--- a/deps/JPEG/JPEG.cmake
++++ b/deps/JPEG/JPEG.cmake
+@@ -1,7 +1,13 @@
++set(_jpeg_crt_args "")
++if(MSVC)
++    set(_jpeg_crt_args -DWITH_CRT_DLL=ON)
++endif()
++
+ orcaslicer_add_cmake_project(JPEG
+     URL https://github.com/libjpeg-turbo/libjpeg-turbo/archive/refs/tags/3.2.0.zip
+     URL_HASH SHA256=1b4c2cb6cba1ca5e53b9e85eeeab02154cab4b70894c96e97a9c747a26d19d63
+     CMAKE_ARGS
+         -DENABLE_SHARED=OFF
+         -DENABLE_STATIC=ON
++        ${_jpeg_crt_args}
+ )
+diff --git a/deps/OCCT/OCCT.cmake b/deps/OCCT/OCCT.cmake
+index 1f636150..c33876cb 100644
+--- a/deps/OCCT/OCCT.cmake
++++ b/deps/OCCT/OCCT.cmake
+@@ -25,16 +25,12 @@ endif()
+ # shipped bytes. Windows ships only the DLLs libslic3r links, so the tab adds the TKFillet,
+ # TKOffset and TKBool DLLs. See docs/HLSD/design-tab.md.
+ 
+-if (IN_GIT_REPO)
+-    set(OCCT_DIRECTORY_FLAG --directory ${BINARY_DIR_REL}/dep_OCCT-prefix/src/dep_OCCT)
+-endif ()
+-
+ orcaslicer_add_cmake_project(OCCT
+     URL https://github.com/Open-Cascade-SAS/OCCT/archive/refs/tags/V8_0_1.zip
+     URL_HASH SHA256=7c033d917ee8f040c0512d289dcc5f02c148889d5bac17c3e25639accb44f0da
+     # Makes BRepMesh triangulate cone faces whose seam pcurve is slightly tilted
+     # (Open-Cascade-SAS/OCCT#572); remove the patch once an OCCT release includes the fix.
+-    PATCH_COMMAND git apply ${OCCT_DIRECTORY_FLAG} --verbose --ignore-space-change --whitespace=fix ${CMAKE_CURRENT_LIST_DIR}/0001-BRepMesh-seam-pcurve-at-edge-parameter.patch
++    PATCH_COMMAND ${CMAKE_COMMAND} -E env "GIT_CEILING_DIRECTORIES=${CMAKE_BINARY_DIR}" git apply --verbose --ignore-space-change --whitespace=fix ${CMAKE_CURRENT_LIST_DIR}/0001-BRepMesh-seam-pcurve-at-edge-parameter.patch
+     #DEPENDS dep_Boost
+     CMAKE_ARGS
+         -DCMAKE_CXX_STANDARD=17
+diff --git a/deps/wxWidgets/wxWidgets.cmake b/deps/wxWidgets/wxWidgets.cmake
+index 7939b3d4..db68c42d 100644
+--- a/deps/wxWidgets/wxWidgets.cmake
++++ b/deps/wxWidgets/wxWidgets.cmake
+@@ -33,7 +33,7 @@ orcaslicer_add_cmake_project(
+     wxWidgets
+     GIT_REPOSITORY "https://github.com/OrcaSlicer/Orca-deps-wxWidgets"
+     GIT_TAG 5b7e8c0cde6b975d63613188d2ac6c1ab8769fbc
+-    GIT_SHALLOW ON
++    GIT_SHALLOW OFF
+     GIT_SUBMODULES 3rdparty/catch 3rdparty/pcre 3rdparty/libwebp
+     DEPENDS ${PNG_PKG} ${ZLIB_PKG} ${EXPAT_PKG} ${JPEG_PKG}
+     CMAKE_ARGS
+diff --git a/deps_src/md4c/CMakeLists.txt b/deps_src/md4c/CMakeLists.txt
+index d5efd702..a6873ffc 100644
+--- a/deps_src/md4c/CMakeLists.txt
++++ b/deps_src/md4c/CMakeLists.txt
+@@ -52,15 +52,7 @@ elseif(MSVC)
+     add_definitions(/D_CRT_SECURE_NO_WARNINGS)
+     add_compile_options(/W3)
+ 
+-    # Specify proper C runtime library:
+-    string(REGEX REPLACE "/M[DT]d?" "" CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}")
+-    string(REGEX REPLACE "/M[DT]d?" "" CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE}")
+-    string(REGEX REPLACE "/M[DT]d?" "" CMAKE_C_FLAGS_RELWITHDEBINFO "{$CMAKE_C_FLAGS_RELWITHDEBINFO}")
+-    string(REGEX REPLACE "/M[DT]d?" "" CMAKE_C_FLAGS_MINSIZEREL "${CMAKE_C_FLAGS_MINSIZEREL}")
+-    set(CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG} /MTd")
+-    set(CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE} /MT")
+-    set(CMAKE_C_FLAGS_RELWITHDEBINFO "${CMAKE_C_FLAGS_RELEASE} /MT")
+-    set(CMAKE_C_FLAGS_MINSIZEREL "${CMAKE_C_FLAGS_RELEASE} /MT")
++    # Keep the MSVC runtime selection inherited from the parent Orca build.
+ endif()
+ 
+ include(GNUInstallDirs)
+diff --git a/src/libslic3r/Format/bbs_3mf.cpp b/src/libslic3r/Format/bbs_3mf.cpp
+index 1c809910..694bbd84 100644
+--- a/src/libslic3r/Format/bbs_3mf.cpp
++++ b/src/libslic3r/Format/bbs_3mf.cpp
+@@ -2793,9 +2793,9 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
+         if (stat.m_uncomp_size > 0) {
+             const std::string& temp_path = model.get_backup_path();
+ 
+-            std::string dest_file = temp_path + std::string("/") + "_temp_3.config";;
+-            std::string dest_zip_file = encode_path(dest_file.c_str());
+-            mz_bool res = mz_zip_reader_extract_to_file(&archive, stat.m_file_index, dest_zip_file.c_str(), 0);
++            std::string dest_file = temp_path + std::string("/") + "_temp_3.config";
++            // Keep the native path intact when TEMP cannot be represented in the system code page.
++            const bool res = extract_zip_entry_to_file(&archive, stat.m_file_index, boost::filesystem::path(dest_file));
+             BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(", extract  %1% from 3mf %2%, ret %3%\n") % dest_file % stat.m_filename % res;
+             if (res == 0) {
+                 add_error("Error while extract project config file to file");
+@@ -2830,9 +2830,8 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
+                 src_file = src_file.substr(found + METADATA_STR_LEN);
+             else
+                 return;*/
+-            std::string dest_file = m_backup_path + std::string("/") + "_temp_2.config";;
+-            std::string dest_zip_file = encode_path(dest_file.c_str());
+-            mz_bool res = mz_zip_reader_extract_to_file(&archive, stat.m_file_index, dest_zip_file.c_str(), 0);
++            std::string dest_file = m_backup_path + std::string("/") + "_temp_2.config";
++            const bool res = extract_zip_entry_to_file(&archive, stat.m_file_index, boost::filesystem::path(dest_file));
+             BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(", extract  %1% from 3mf %2%, ret %3%\n") % dest_file % stat.m_filename % res;
+             if (res == 0) {
+                 add_error("Error while extract auxiliary file to file");
+@@ -6915,12 +6914,14 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
+         auto end = nocomp_exts + sizeof(nocomp_exts) / sizeof(nocomp_exts[0]);
+         bool nocomp = std::find_if(nocomp_exts, end, [&path_in_zip](auto & ext) { return boost::algorithm::ends_with(path_in_zip, ext); }) != end;
+ #if WRITE_ZIP_LANGUAGE_ENCODING
+-        bool result = mz_zip_writer_add_file(&archive, path_in_zip.c_str(), encode_path(src_file_path.c_str()).c_str(), NULL, 0, nocomp ? MZ_NO_COMPRESSION : MZ_DEFAULT_LEVEL);
++        bool result = add_zip_entry_from_file(&archive, path_in_zip, boost::filesystem::path(src_file_path),
++                                             nocomp ? MZ_NO_COMPRESSION : MZ_DEFAULT_LEVEL);
+ #else
+         std::string native_path = encode_path(path_in_zip.c_str());
+         std::string extra = ZipUnicodePathExtraField::encode(path_in_zip, native_path);
+-        bool result = mz_zip_writer_add_file_ex(&archive, native_path.c_str(), encode_path(src_file_path.c_str()).c_str(), NULL, 0, nocomp ? MZ_ZIP_FLAG_ASCII_FILENAME : MZ_DEFAULT_COMPRESSION,
+-                extra.c_str(), extra.length(), extra.c_str(), extra.length());
++        bool result = add_zip_entry_from_file(&archive, native_path, boost::filesystem::path(src_file_path),
++                                             nocomp ? MZ_ZIP_FLAG_ASCII_FILENAME : MZ_DEFAULT_COMPRESSION,
++                                             extra.c_str(), static_cast<mz_uint>(extra.length()));
+ #endif
+         if (!result) {
+             add_error("Unable to add file " + src_file_path + " to archive");
+diff --git a/src/libslic3r/miniz_extension.cpp b/src/libslic3r/miniz_extension.cpp
+index 1e1efbec..6b313c51 100644
+--- a/src/libslic3r/miniz_extension.cpp
++++ b/src/libslic3r/miniz_extension.cpp
+@@ -159,6 +159,46 @@ bool extract_zip_entry_to_file(mz_zip_archive *zip, mz_uint file_index, const bo
+ #endif
+ }
+ 
++bool add_zip_entry_from_file(mz_zip_archive *zip, const std::string &archive_name,
++                            const boost::filesystem::path &source_path, mz_uint level_and_flags,
++                            const char *extra_data, mz_uint extra_data_size)
++{
++    if (!zip)
++        return false;
++    const auto path = Slic3r::extended_path(source_path);
++    boost::system::error_code ec;
++    const auto size = boost::filesystem::file_size(path, ec);
++    if (ec) {
++        zip->m_last_error = MZ_ZIP_FILE_STAT_FAILED;
++        return false;
++    }
++#ifndef MINIZ_NO_TIME
++    const MZ_TIME_T file_time = boost::filesystem::last_write_time(path, ec);
++    if (ec) {
++        zip->m_last_error = MZ_ZIP_FILE_STAT_FAILED;
++        return false;
++    }
++    const MZ_TIME_T *time_ptr = &file_time;
++#else
++    const MZ_TIME_T *time_ptr = nullptr;
++#endif
++#ifdef WIN32
++    FILE *file = ::_wfopen(path.wstring().c_str(), L"rb");
++#else
++    FILE *file = std::fopen(path.string().c_str(), "rb");
++#endif
++    if (!file) {
++        zip->m_last_error = MZ_ZIP_FILE_OPEN_FAILED;
++        return false;
++    }
++    const bool written = mz_zip_writer_add_cfile(zip, archive_name.c_str(), file, size, time_ptr, nullptr, 0,
++        level_and_flags, extra_data, extra_data_size, extra_data, extra_data_size) != 0;
++    const bool closed = std::fclose(file) == 0;
++    if (written && !closed)
++        zip->m_last_error = MZ_ZIP_FILE_CLOSE_FAILED;
++    return written && closed;
++}
++
+ std::string decode_archive_entry_path(mz_zip_archive *zip, const mz_zip_archive_file_stat &stat)
+ {
+     if (stat.m_is_utf8)
+diff --git a/src/libslic3r/miniz_extension.hpp b/src/libslic3r/miniz_extension.hpp
+index 4953f61f..d5444539 100644
+--- a/src/libslic3r/miniz_extension.hpp
++++ b/src/libslic3r/miniz_extension.hpp
+@@ -18,6 +18,11 @@ bool extract_archive_confined(const std::string &zip_path_utf8, const std::strin
+ // opened through an extended-length path so it works past MAX_PATH even with LongPathsEnabled off;
+ // a partial file is removed if the write fails. False for a directory/unsupported entry or on error.
+ bool extract_zip_entry_to_file(mz_zip_archive *zip, mz_uint file_index, const boost::filesystem::path &dest_path);
++// Adds a binary file through a native-path stream, preserving its timestamp and
++// forwarding the compression flags and optional filename extra fields to miniz.
++bool add_zip_entry_from_file(mz_zip_archive *zip, const std::string &archive_name,
++                            const boost::filesystem::path &source_path, mz_uint level_and_flags,
++                            const char *extra_data = nullptr, mz_uint extra_data_size = 0);
+ 
+ class MZ_Archive {
+ public:
+diff --git a/src/slic3r/CMakeLists.txt b/src/slic3r/CMakeLists.txt
+index 5df86e4f..d5d7fb75 100644
+--- a/src/slic3r/CMakeLists.txt
++++ b/src/slic3r/CMakeLists.txt
+@@ -685,6 +685,8 @@ set(SLIC3R_GUI_SOURCES
+     plugin/host/PluginHost.hpp
+     plugin/host/PluginHostBindings.hpp
+     plugin/host/PluginHostApp.cpp
++    plugin/host/PluginHostPlateCycler.cpp
++    plugin/host/PluginHostPlateCycler.hpp
+     plugin/host/PluginHostGeometry.cpp
+     plugin/host/PluginHostMesh.cpp
+     plugin/host/PluginHostMesh.hpp
+diff --git a/src/slic3r/GUI/ActionRegistry.cpp b/src/slic3r/GUI/ActionRegistry.cpp
+index bb171a5c..a61327fd 100644
+--- a/src/slic3r/GUI/ActionRegistry.cpp
++++ b/src/slic3r/GUI/ActionRegistry.cpp
+@@ -1,4 +1,6 @@
+ #include "ActionRegistry.hpp"
++#include <algorithm>
++#include "slic3r/plugin/pluginTypes/script/ScriptPluginCapability.hpp"
+ 
+ #include "GUI.hpp"
+ #include "GUI_App.hpp"
+@@ -208,9 +210,18 @@ std::unique_ptr<AppAction> make_action(const std::string& plugin_key, const std:
+     if (!manager.is_plugin_loaded(plugin_key))
+         return nullptr;
+     // only_enabled defaults true, so a disabled capability resolves to nullptr here.
+-    if (!manager.get_plugin_capability({PluginCapabilityType::Script, capability, plugin_key}))
++    auto script = std::dynamic_pointer_cast<ScriptPluginCapability>(
++        manager.get_plugin_capability({PluginCapabilityType::Script, capability, plugin_key}));
++    if (!script)
+         return nullptr;
+-    return std::make_unique<PluginScriptAction>(plugin_key, capability, source_name);
++    auto action = std::make_unique<PluginScriptAction>(plugin_key, capability, source_name);
++    try {
++        action->slice_menu_action = script->is_slice_menu_action();
++    } catch (...) {
++        // A failed optional metadata hook must not create an unsafe menu entry.
++        action->slice_menu_action = false;
++    }
++    return action;
+ }
+ 
+ // A plugin page capability exposed as a speed-dial action. source_key = plugin_key
+@@ -679,6 +690,19 @@ void ActionRegistry::load_persisted(nlohmann::json& stats, std::vector<std::stri
+ 
+ // ---- read surface -----------------------------------------------------------
+ 
++std::vector<std::shared_ptr<const AppAction>> ActionRegistry::slice_menu_actions() const
++{
++    std::vector<std::shared_ptr<const AppAction>> result;
++    for (const auto& [id, action] : m_actions) {
++        if (action && action->kind == AppActionKind::Plugin && action->slice_menu_action)
++            result.push_back(action);
++    }
++    std::sort(result.begin(), result.end(), [](const auto& a, const auto& b) {
++        return a->title() == b->title() ? a->id() < b->id() : a->title() < b->title();
++    });
++    return result;
++}
++
+ const AppAction* ActionRegistry::by_id(const std::string& id) const
+ {
+     assert(wxThread::IsMain());
+diff --git a/src/slic3r/GUI/ActionRegistry.hpp b/src/slic3r/GUI/ActionRegistry.hpp
+index bfc66869..58ce829b 100644
+--- a/src/slic3r/GUI/ActionRegistry.hpp
++++ b/src/slic3r/GUI/ActionRegistry.hpp
+@@ -66,6 +66,7 @@ struct AppAction
+     }
+ 
+     // seeded from AppConfig for the snapshot / sort:
++    bool slice_menu_action = false; // opt-in Script capability placement
+     bool favourite = false;
+     int count      = 0;
+     long long last = 0; // epoch seconds
+@@ -190,6 +191,7 @@ public:
+ 
+     // Always-clean read surface. UI thread only.
+     const AppAction* by_id(const std::string& id) const;
++    std::vector<std::shared_ptr<const AppAction>> slice_menu_actions() const;
+ 
+     // Hard cap on the favourites bar: the numbered quick-launch slots (Alt/Option+1..9, 0).
+     static constexpr size_t kFavLimit = 10;
+diff --git a/src/slic3r/GUI/GLCanvas3D.cpp b/src/slic3r/GUI/GLCanvas3D.cpp
+index f9fc51e2..9ce0f658 100644
+--- a/src/slic3r/GUI/GLCanvas3D.cpp
++++ b/src/slic3r/GUI/GLCanvas3D.cpp
+@@ -7543,6 +7543,18 @@ bool GLCanvas3D::_init_main_toolbar()
+     if (!m_main_toolbar.add_item(item))
+         return false;
+ 
++    item.name = "platecycler_duplicate";
++    item.icon_filename = "menu_copy.svg";
++    item.tooltip = _utf8(L("Duplicate plate for PlateCycler"));
++    item.sprite_id++;
++    item.left.action_callback = []() { wxGetApp().plater()->duplicate_plate_for_platecycler(); };
++    item.enabling_callback = []() {
++        auto* plater = wxGetApp().plater();
++        return plater->can_add_plate() && !plater->get_partplate_list().get_curr_plate()->empty();
++    };
++    if (!m_main_toolbar.add_item(item)) return false;
++
++    item.tooltip.clear();
+     item.name = "orient";
+     item.icon_filename = m_is_dark ? "toolbar_orient_dark.svg" : "toolbar_orient.svg";
+     item.sprite_id++;
+diff --git a/src/slic3r/GUI/GUI_Factories.cpp b/src/slic3r/GUI/GUI_Factories.cpp
+index 29485ad8..b67ac76a 100644
+--- a/src/slic3r/GUI/GUI_Factories.cpp
++++ b/src/slic3r/GUI/GUI_Factories.cpp
+@@ -1958,6 +1958,11 @@ void MenuFactory::create_filament_action_menu(bool init, int active_filament_men
+ void MenuFactory::create_plate_menu()
+ {
+     wxMenu* menu = &m_plate_menu;
++    append_menu_item(menu, wxID_ANY, _L("Duplicate plate for PlateCycler"),
++        _L("Copy this plate, its colors and settings to a new plate"),
++        [](wxCommandEvent&) { plater()->duplicate_plate_for_platecycler(); }, "menu_copy", nullptr,
++        []() { return plater()->can_add_plate() && !plater()->get_partplate_list().get_selected_plate()->empty(); }, m_parent);
++    menu->AppendSeparator();
+     // select objects on current plate
+     append_menu_item(menu, wxID_ANY, _L("Select All"), _L("Select all objects on the current plate"),
+         [](wxCommandEvent&) {
+diff --git a/src/slic3r/GUI/Jobs/PlateCyclerStartGuard.hpp b/src/slic3r/GUI/Jobs/PlateCyclerStartGuard.hpp
+new file mode 100644
+index 00000000..2edd06c6
+--- /dev/null
++++ b/src/slic3r/GUI/Jobs/PlateCyclerStartGuard.hpp
+@@ -0,0 +1,132 @@
++#pragma once
++
++#include "libslic3r/Utils.hpp"
++#include <boost/filesystem.hpp>
++#include <boost/interprocess/sync/file_lock.hpp>
++#include <boost/nowide/fstream.hpp>
++#include <boost/nowide/cstdio.hpp>
++#include <boost/uuid/detail/sha1.hpp>
++#include <boost/uuid/random_generator.hpp>
++#include <boost/uuid/uuid_io.hpp>
++#include <nlohmann/json.hpp>
++#include <cstdio>
++#include <iomanip>
++#include <memory>
++#include <map>
++#include <mutex>
++#include <sstream>
++#include <stdexcept>
++#include <string>
++#ifdef _WIN32
++#include <io.h>
++#else
++#include <unistd.h>
++#endif
++
++namespace Slic3r { namespace GUI {
++
++// The native NetworkAgent can report an ambiguous start failure. A persistent
++// intent plus an OS-owned per-target lock must survive plugin unload and process
++// exit, and a failed local start must never fall back to another start command.
++class PlateCyclerStartGuard {
++    using json = nlohmann::json;
++    boost::filesystem::path m_path;
++    std::unique_ptr<boost::interprocess::file_lock> m_lock;
++    std::shared_ptr<std::mutex> m_target_mutex;
++    std::unique_lock<std::mutex> m_process_lock;
++    json m_document;
++    std::string m_job;
++    bool m_attempted{false};
++
++    static json read(const boost::filesystem::path& path) {
++        if (!boost::filesystem::exists(path)) return {{"attempts",json::array()}};
++        boost::nowide::ifstream input(path.string(),std::ios::binary);
++        if (!input) throw std::runtime_error("Could not read the PlateCycler delivery record");
++        json result; input >> result;
++        if (!result.is_object() || !result.contains("attempts") || !result["attempts"].is_array())
++            throw std::runtime_error("The PlateCycler delivery record is invalid");
++        return result;
++    }
++    static void write(const boost::filesystem::path& path, const json& document) {
++        boost::filesystem::create_directories(path.parent_path());
++        const std::string temporary=path.string()+".writing";
++        std::FILE* file=boost::nowide::fopen(temporary.c_str(),"wb");
++        if (!file) throw std::runtime_error("Could not save the PlateCycler delivery record");
++        const std::string data=document.dump();
++        bool ok=std::fwrite(data.data(),1,data.size(),file)==data.size() && std::fflush(file)==0;
++#ifdef _WIN32
++        if (ok) ok=::_commit(::_fileno(file))==0;
++#else
++        if (ok) ok=::fsync(::fileno(file))==0;
++#endif
++        if (std::fclose(file)!=0) ok=false;
++        if (!ok || Slic3r::rename_file(temporary,path.string()))
++            throw std::runtime_error("Could not commit the PlateCycler delivery record");
++    }
++    void state(const std::string& value) {
++        for (auto& attempt:m_document["attempts"])
++            if (attempt.value("id",std::string())==m_job) attempt["state"]=value;
++        write(m_path,m_document);
++    }
++public:
++    static bool printer_stopped(const std::string& status) {
++        return status == "IDLE" || status == "FINISH" || status == "FAILED";
++    }
++    static bool printer_ready_for_new_start(const std::string& status, bool connected,
++                                            bool info_ready, long long report_age_ms) {
++        return connected && info_ready && report_age_ms >= 0 && report_age_ms < 15000 && printer_stopped(status);
++    }
++    static std::string target_key(const std::string& target) {
++        boost::uuids::detail::sha1 hash;hash.process_bytes(target.data(),target.size());
++        unsigned int words[5];hash.get_digest(words);
++        std::ostringstream text;text << std::hex << std::setfill('0');
++        for (auto word:words) text << std::setw(8) << word;
++        return text.str();
++    }
++    static std::string unknown_snapshot(const boost::filesystem::path& storage,const std::string& target) {
++        const json document=read(storage/"native-deliveries"/(target_key(target)+".json"));
++        json unknown=json::array();
++        for (const auto& attempt:document["attempts"])
++            if (attempt.value("state",std::string())=="UNKNOWN") unknown.push_back(attempt.value("id",std::string()));
++        return unknown.empty() ? std::string() : unknown.dump();
++    }
++    PlateCyclerStartGuard(const boost::filesystem::path& storage,const std::string& target,
++                         const std::string& new_start_snapshot={},bool printer_ready=false) {
++        const std::string key=target_key(target);
++        static std::mutex registry_lock;
++        static std::map<std::string,std::shared_ptr<std::mutex>> target_mutexes;
++        {
++            std::lock_guard<std::mutex> registry(registry_lock);
++            auto& mutex=target_mutexes[key];
++            if(!mutex)mutex=std::make_shared<std::mutex>();
++            m_target_mutex=mutex;
++        }
++        m_process_lock=std::unique_lock<std::mutex>(*m_target_mutex,std::try_to_lock);
++        if(!m_process_lock.owns_lock())throw std::runtime_error("Another PlateCycler batch is being sent to this printer");
++        const auto lock_root=boost::filesystem::temp_directory_path()/"orca-platecycler-locks";
++        boost::filesystem::create_directories(lock_root);
++        const auto lock_file=lock_root/(key+".lock");
++        { boost::nowide::ofstream create(lock_file.string(),std::ios::app); if(!create)throw std::runtime_error("Could not open the PlateCycler printer lock"); }
++        m_lock=std::make_unique<boost::interprocess::file_lock>(lock_file.string().c_str());
++        if (!m_lock->try_lock()) throw std::runtime_error("Another PlateCycler batch is being sent to this printer");
++        m_path=storage/"native-deliveries"/(key+".json");
++        m_document=read(m_path);
++        const std::string unknown=unknown_snapshot(storage,target);
++        if (!unknown.empty()) {
++            if (!printer_ready || new_start_snapshot!=unknown)
++                throw std::runtime_error("Printer status or the previous PlateCycler attempt changed. Refresh the printer and try again.");
++            for (auto& attempt:m_document["attempts"])
++                if (attempt.value("state",std::string())=="UNKNOWN") attempt["state"]="RESOLVED";
++        }
++        m_job=boost::uuids::to_string(boost::uuids::random_generator()());
++        m_document["attempts"].push_back({{"id",m_job},{"state","RESERVED"}});
++        write(m_path,m_document);
++    }
++    ~PlateCyclerStartGuard() {
++        if (!m_attempted) { try { state("CANCELLED"); } catch (...) {} }
++        if(m_lock) { try { m_lock->unlock(); } catch (...) {} }
++    }
++    void attempting_start() { state("UNKNOWN");m_attempted=true; }
++    void confirmed_start() { if(m_attempted)state("STARTED"); }
++};
++} } // namespace Slic3r::GUI
+diff --git a/src/slic3r/GUI/Jobs/PrintJob.cpp b/src/slic3r/GUI/Jobs/PrintJob.cpp
+index c903e3b1..233b68f7 100644
+--- a/src/slic3r/GUI/Jobs/PrintJob.cpp
++++ b/src/slic3r/GUI/Jobs/PrintJob.cpp
+@@ -1,4 +1,6 @@
++#include <chrono>
+ #include "PrintJob.hpp"
++#include "PlateCyclerStartGuard.hpp"
+ #include "libslic3r/LifecycleEvents.hpp"
+ #include "libslic3r/Model.hpp"
+ #include "slic3r/GUI/Plater.hpp"
+@@ -24,6 +26,7 @@
+ #include "slic3r/GUI/PartPlate.hpp"
+ #include "libslic3r/PrintConfig.hpp"
+ #include <memory>
++#include <utility>
+ #include <exception>
+ #include "libslic3r/Format/bbs_3mf.hpp"
+ #include <algorithm>
+@@ -68,11 +71,13 @@ static wxString wait_sending_finish         = _L("Print task sending times out."
+ //static wxString desc_wait_sending_finish    = _L("The printer timed out while receiving a print job. Please check if the network is functioning properly.");
+ 
+ PrintJob::PrintJob(std::string dev_id)
+-: m_plater{wxGetApp().plater()},
+-    m_dev_id(dev_id),
+-    m_is_calibration_task(false)
++    : PrintJob(std::move(dev_id), wxGetApp().plater())
++{}
++
++PrintJob::PrintJob(std::string dev_id, Plater* plater)
++    : m_dev_id(std::move(dev_id)), m_plater(plater), m_is_calibration_task(false)
+ {
+-    m_print_job_completed_id = m_plater->get_print_finished_event();
++    if (m_plater) m_print_job_completed_id = m_plater->get_print_finished_event();
+ }
+ 
+ void PrintJob::prepare()
+@@ -178,10 +183,43 @@ void PrintJob::process(Ctl &ctl)
+     int result = -1;
+     std::string http_body;
+ 
+-    const auto mark_lifecycle_started = [this]() {
++    std::unique_ptr<PlateCyclerStartGuard> platecycler_start;
++    if (job_data.single_start_attempt) {
++        try {
++            const auto root = job_data._3mf_path.parent_path();
++            const auto storage = root.parent_path().parent_path().parent_path();
++            std::string reviewed;
++            bool printer_ready = false;
++            if (boost::filesystem::exists(root / "recovery-request.json")) {
++                boost::nowide::ifstream input((root / "recovery-request.json").string());
++                nlohmann::json review; input >> review;
++                if (review.value("explicit_print_click", false) &&
++                    review.value("target",std::string()) == PlateCyclerStartGuard::target_key(m_dev_id)) {
++                    reviewed = review.value("snapshot",std::string());
++                    ctl.call_on_main_thread([&] {
++                        auto* manager=wxGetApp().getDeviceManager();
++                        auto* obj=manager ? manager->get_selected_machine() : nullptr;
++                        if (obj && obj->get_dev_id()==m_dev_id) {
++                            const auto age=std::chrono::duration_cast<std::chrono::milliseconds>(
++                                std::chrono::system_clock::now() - obj->last_push_time).count();
++                            printer_ready=PlateCyclerStartGuard::printer_ready_for_new_start(obj->print_status,
++                                obj->is_online() || obj->is_connected(),obj->is_info_ready(),age);
++                        }
++                    }).wait();
++                }
++            }
++            platecycler_start=std::make_unique<PlateCyclerStartGuard>(storage,m_dev_id,reviewed,printer_ready);
++        } catch (const std::exception& error) {
++            ctl.update_status(-1,error.what()); return;
++        }
++    }
++
++    const auto mark_lifecycle_started = [this, &platecycler_start]() {
+         if (m_lifecycle_started)
+             return;
+ 
++        if (platecycler_start) platecycler_start->attempting_start();
++
+         LifecycleEventContext start_ctx;
+         start_ctx.name = m_project_name;
+         start_ctx.device_id = m_dev_id;
+@@ -633,7 +671,7 @@ void PrintJob::process(Ctl &ctl)
+                 else {
+                     params.comments = (boost::format("failed(%1%)") % result).str();
+                 }
+-                if (result < 0) {
++                if (result < 0 && !job_data.single_start_attempt) {
+                     is_try_lan_mode_failed = true;
+                     // try to send with cloud
+                     BOOST_LOG_TRIVIAL(warning) << "print_job: try to send with cloud";
+@@ -684,6 +722,8 @@ void PrintJob::process(Ctl &ctl)
+         }
+     }
+ 
++    if (result >= 0 && platecycler_start) platecycler_start->confirmed_start();
++
+     if (result < 0) {
+         curr_percent = -1;
+ 
+@@ -728,7 +768,10 @@ void PrintJob::process(Ctl &ctl)
+                 evt->SetInt(sel);
+             }
+         }
+-        wxQueueEvent(m_plater, evt);
++        if (job_data.single_start_attempt)
++            delete evt; // The native PlateCycler dialog owns success navigation.
++        else
++            wxQueueEvent(m_plater, evt);
+         m_job_finished = true;
+         m_lifecycle_success = true;
+     }
+@@ -758,6 +801,10 @@ void PrintJob::finalize(bool canceled, std::exception_ptr &eptr) {
+ 
+     if (canceled || eptr)
+         return;
++    if (job_data.single_start_attempt && m_lifecycle_success && m_success_fun) {
++        auto completed = std::exchange(m_success_fun, std::function<void()>{});
++        completed();
++    }
+ }
+ 
+ void PrintJob::set_project_name(std::string name)
+diff --git a/src/slic3r/GUI/Jobs/PrintJob.hpp b/src/slic3r/GUI/Jobs/PrintJob.hpp
+index 150635cf..6c5b89c2 100644
+--- a/src/slic3r/GUI/Jobs/PrintJob.hpp
++++ b/src/slic3r/GUI/Jobs/PrintJob.hpp
+@@ -4,6 +4,7 @@
+ #include <boost/filesystem/path.hpp>
+ #include <boost/filesystem/operations.hpp>
+ #include <functional>
++#include <memory>
+ #include <string>
+ #include <wx/string.h>
+ #include <exception>
+@@ -23,6 +24,8 @@ class PrintPrepareData
+ {
+ public:
+     bool            is_from_plater = true;
++    bool            single_start_attempt = false;
++    std::shared_ptr<void> keep_alive;
+     int             plate_idx;
+     boost::filesystem::path _3mf_path;
+     boost::filesystem::path _3mf_config_path;
+@@ -43,6 +46,10 @@ public:
+ 
+ class PrintJob : public Job
+ {
++    // Test finalization without creating a GUI app or accessing a real printer.
++    friend struct PrintJobTestAccess;
++    PrintJob(std::string dev_id, Plater* plater);
++
+     std::function<void()> m_success_fun{nullptr};
+     std::string         m_dev_id;
+     bool                m_job_finished{ false };
+diff --git a/src/slic3r/GUI/MainFrame.cpp b/src/slic3r/GUI/MainFrame.cpp
+index c4900663..731f857d 100644
+--- a/src/slic3r/GUI/MainFrame.cpp
++++ b/src/slic3r/GUI/MainFrame.cpp
+@@ -1,4 +1,5 @@
+ #include "MainFrame.hpp"
++#include <stdexcept>
+ 
+ #include <wx/event.h>
+ #include "slic3r/GUI/Event.hpp"
+@@ -112,6 +113,7 @@
+ #include "../Utils/PrintHost.hpp"
+ 
+ #include "GUI_App.hpp"
++#include "ActionRegistry.hpp"
+ #include "ImGuiWrapper.hpp"
+ #include "OpenGLManager.hpp"
+ #include "Shortcuts.hpp"
+@@ -2230,6 +2232,39 @@ void MainFrame::select_print_action(PrintSelectType select_type)
+     fit_tab_labels(); // ORCA on label change
+ }
+ 
++void MainFrame::set_plugin_print_action(const std::string& owner, const std::string& action_id, bool ready)
++{
++    const auto* action = wxGetApp().action_registry().by_id(action_id);
++    if (owner.empty() || !action || action->kind != AppActionKind::Plugin || action->source_key() != owner)
++        throw std::runtime_error("The primary print action must belong to the calling plugin");
++    if (!m_plugin_print_owner.empty() && m_plugin_print_owner != owner)
++        throw std::runtime_error("Another plugin owns the primary print action");
++    m_plugin_print_owner = owner;
++    m_plugin_print_action = action_id;
++    m_plugin_print_ready = ready;
++    m_print_btn->SetLabel(from_u8(action->title()));
++    m_print_btn->Enable(ready);
++    m_print_option_btn->Enable(false);
++    fit_tab_labels();
++    Layout();
++}
++
++void MainFrame::clear_plugin_print_action(const std::string& owner)
++{
++    if (!owner.empty() && owner != m_plugin_print_owner)
++        return;
++    m_plugin_print_owner.clear();
++    m_plugin_print_action.clear();
++    m_plugin_print_ready = false;
++    if (m_print_btn) {
++        m_print_btn->SetLabel(print_select_type_label(static_cast<PrintSelectType>(m_print_select)));
++        m_print_btn->Enable(get_enable_print_status());
++        m_print_option_btn->Enable(true);
++        fit_tab_labels();
++        Layout();
++    }
++}
++
+ void MainFrame::remember_print_select(PrintSelectType select_type)
+ {
+     if (!wxGetApp().app_config->get_bool("remember_print_action"))
+@@ -2370,6 +2405,19 @@ wxBoxSizer* MainFrame::create_side_tools()
+ 
+     m_print_btn->Bind(wxEVT_BUTTON, [this](wxCommandEvent& event)
+         {
++            if (!m_plugin_print_action.empty()) {
++                const std::string id = m_plugin_print_action;
++                const auto* action = wxGetApp().action_registry().by_id(id);
++                if (!m_plugin_print_ready || !action || action->source_key() != m_plugin_print_owner)
++                    return;
++                // The explicit Print click is the operator intent. Keep plugin
++                // permission checks in the normal Script runner; do not dispatch
++                // the native original-project print event for this prepared job.
++                m_plugin_print_ready = false;
++                m_print_btn->Enable(false);
++                wxGetApp().action_registry().run(id);
++                return;
++            }
+             //this->m_plater->select_view_3D("Preview");
+             if (m_print_select == ePrintAll || m_print_select == ePrintPlate || m_print_select == ePrintMultiMachine)
+             {
+@@ -2437,6 +2485,39 @@ wxBoxSizer* MainFrame::create_side_tools()
+                 });
+             m_slice_option_pop_up->append_button(slice_all_btn);
+             m_slice_option_pop_up->append_button(slice_plate_btn);
++            // Opted-in Script actions run immediately when selected; the built-in
++            // sticky Slice plate/Slice all selection remains unchanged.
++            for (const auto& action : wxGetApp().action_registry().slice_menu_actions()) {
++                const std::string id = action->id();
++                auto* button = new SideButton(m_slice_option_pop_up, from_u8(action->title()), "");
++                button->SetCornerRadius(0);
++                button->Bind(wxEVT_BUTTON, [this, id](wxCommandEvent&) {
++                    if (m_slice_option_pop_up)
++                        m_slice_option_pop_up->Dismiss();
++                    // Leave the native popup event stack before a plugin opens UI.
++                    CallAfter([id] {
++                        if (wxGetApp().is_closing())
++                            return;
++                        auto& registry = wxGetApp().action_registry();
++                        const AppAction* current = registry.by_id(id);
++                        if (!current || !current->slice_menu_action)
++                            return;
++                        // A deliberate click on a Slice action is the user's command.
++                        // Plugin filesystem/network permissions remain independently audited.
++                        AppActionRunResult result = registry.run(id);
++                        if (result.level == AppActionRunResult::Level::Error &&
++                            !result.message.IsEmpty() && wxGetApp().plater()) {
++                            wxGetApp().plater()->get_notification_manager()->push_notification(
++                                NotificationType::CustomNotification,
++                                result.level == AppActionRunResult::Level::Error ?
++                                    NotificationManager::NotificationLevel::ErrorNotificationLevel :
++                                    NotificationManager::NotificationLevel::RegularNotificationLevel,
++                                into_u8(result.message));
++                        }
++                    });
++                });
++                m_slice_option_pop_up->append_button(button);
++            }
+             m_slice_option_pop_up->Popup(m_slice_btn);
+         }
+     );
+@@ -2523,6 +2604,10 @@ bool MainFrame::get_enable_slice_status()
+ 
+ bool MainFrame::get_enable_print_status()
+ {
++    if (!m_plugin_print_action.empty()) {
++        const auto* action = wxGetApp().action_registry().by_id(m_plugin_print_action);
++        return m_plugin_print_ready && action && action->source_key() == m_plugin_print_owner;
++    }
+     bool enable = true;
+ 
+     PartPlateList &part_plate_list = m_plater->get_partplate_list();
+@@ -2688,6 +2773,8 @@ void MainFrame::update_slice_print_status(SlicePrintEventType event, bool can_sl
+         enable_slice = get_enable_slice_status();
+     }
+ 
++    if (!m_plugin_print_action.empty())
++        enable_print = get_enable_print_status();
+     bool old_slice_status = m_slice_btn->IsEnabled();
+ 
+     BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(" m_slice_select %1%: can_slice= %2%, can_print %3%, enable_slice %4%, enable_print %5% ")%m_slice_select % can_slice %can_print %enable_slice %enable_print;
+@@ -3207,6 +3294,10 @@ void MainFrame::init_menubar_as_editor()
+             },
+             "menu_remove", nullptr, [this](){return can_clone(); }, this);
+         editMenu->AppendSeparator();
++        append_menu_item(editMenu, wxID_ANY, _L("Duplicate plate for PlateCycler"),
++            _L("Copy this plate, its colors and settings to a new plate"),
++            [this](wxCommandEvent&) { m_plater->duplicate_plate_for_platecycler(); },
++            "menu_copy", nullptr, [this]() { return m_plater->can_add_plate() && !m_plater->get_partplate_list().get_curr_plate()->empty(); }, this);
+         append_menu_item(editMenu, wxID_ANY, _L("Duplicate Current Plate"),
+             _L("Duplicate the current plate"),[this](wxCommandEvent&) {
+                 m_plater->duplicate_plate();
+@@ -3324,6 +3415,10 @@ void MainFrame::init_menubar_as_editor()
+             },
+             "", nullptr, [this](){return can_clone(); }, this);
+         editMenu->AppendSeparator();
++        append_menu_item(editMenu, wxID_ANY, _L("Duplicate plate for PlateCycler"),
++            _L("Copy this plate, its colors and settings to a new plate"),
++            [this](wxCommandEvent&) { m_plater->duplicate_plate_for_platecycler(); },
++            "menu_copy", nullptr, [this]() { return m_plater->can_add_plate() && !m_plater->get_partplate_list().get_curr_plate()->empty(); }, this);
+         append_menu_item(editMenu, wxID_ANY, _L("Duplicate Current Plate"),
+             _L("Duplicate the current plate"),[this](wxCommandEvent&) {
+                 m_plater->duplicate_plate();
+diff --git a/src/slic3r/GUI/MainFrame.hpp b/src/slic3r/GUI/MainFrame.hpp
+index d4ca99a5..bca197c1 100644
+--- a/src/slic3r/GUI/MainFrame.hpp
++++ b/src/slic3r/GUI/MainFrame.hpp
+@@ -456,6 +456,8 @@ public:
+     // Orca: the print/export actions the current printer offers, in the order the dropdown lists them.
+     // The dropdown is built from this, and a remembered action is only restored if it appears here.
+     std::vector<PrintSelectType> available_print_actions() const;
++    void set_plugin_print_action(const std::string& owner, const std::string& action_id, bool ready);
++    void clear_plugin_print_action(const std::string& owner);
+     // Orca: apply an action picked from the print dropdown to the print button
+     void        select_print_action(PrintSelectType select_type);
+     // Orca: remember the user's preferred print/export action across sessions (see "remember_print_action" preference)
+@@ -556,6 +558,9 @@ public:
+     SideButton* m_slice_option_btn{ nullptr };
+     SideButton* m_print_btn{ nullptr };
+     SideButton* m_print_option_btn{ nullptr };
++    std::string m_plugin_print_owner;
++    std::string m_plugin_print_action;
++    bool m_plugin_print_ready{false};
+ 
+     SidePopup*  m_slice_option_pop_up{ nullptr };
+ 
+diff --git a/src/slic3r/GUI/PartPlate.cpp b/src/slic3r/GUI/PartPlate.cpp
+index d963d05a..900a8e2f 100644
+--- a/src/slic3r/GUI/PartPlate.cpp
++++ b/src/slic3r/GUI/PartPlate.cpp
+@@ -1,3 +1,4 @@
++#include "PlateCyclerPlateCopy.hpp"
+ #include <array>
+ #include <cassert>
+ #include <cmath>
+@@ -6669,32 +6670,54 @@ int PartPlateList::create_plate(bool adjust_position)
+ }
+ 
+ 
+-int PartPlateList::duplicate_plate(int index)
++int PartPlateList::duplicate_plate(int index, bool copy_settings)
+ {
++    if (index < 0 || index >= get_plate_count() || (copy_settings && get_plate(index)->empty()) ||
++        get_plate_count() >= MAX_PLATES_COUNT) return -1;
+     // create a new plate
+     int new_plate_index = create_plate(true);
++    if (new_plate_index < 0) return -1;
+     PartPlate* old_plate = NULL;
+     PartPlate* new_plate = NULL;
+     old_plate = get_plate(index);
+     new_plate = get_plate(new_plate_index);
+ 
+-    // get the offset between plate centers
++    if (copy_settings) {
++        *new_plate->config() = *old_plate->config();
++        new_plate->set_plate_name(old_plate->get_plate_name());
++        const auto codes = m_model->plates_custom_gcodes.find(index);
++        if (codes != m_model->plates_custom_gcodes.end())
++            m_model->plates_custom_gcodes[new_plate_index] = codes->second;
++        else m_model->plates_custom_gcodes.erase(new_plate_index);
++        auto& tower_positions = m_model->wipe_tower.positions;
++        if (index < tower_positions.size()) {
++            const Vec2d position = tower_positions[index];
++            if (tower_positions.size() <= new_plate_index) tower_positions.resize(new_plate_index + 1, position);
++            tower_positions[new_plate_index] = position;
++        }
++        auto& config = wxGetApp().preset_bundle->project_config;
++        for (const auto* key : {"wipe_tower_x", "wipe_tower_y"}) {
++            auto* positions = config.opt<ConfigOptionFloats>(key);
++            if (positions && index < positions->values.size() && new_plate_index < positions->values.size())
++                positions->values[new_plate_index] = positions->values[index];
++        }
++    }
++    // Compute after create_plate: adding a plate can reflow the whole grid.
+     Vec3d plate_to_plate_offset = new_plate->m_origin - old_plate->m_origin;
+ 
+-    // iterate over all the objects in this plate
+-    ModelObjectPtrs obj_ptrs = old_plate->get_objects_on_this_plate();
+-    for (ModelObject* object : obj_ptrs){
+-        // copy and move the object to the same relative position in the new plate
+-        ModelObject* object_copy = m_model->add_object(*object);
+-        int new_obj_id = new_plate->m_model->objects.size() - 1;
+-        // go over the instances and pair with the object
+-        for (size_t new_instance_id = 0; new_instance_id < object_copy->instances.size(); new_instance_id++){
+-            new_plate->obj_to_instance_set.emplace(std::pair(new_obj_id, new_instance_id));
+-            new_plate->invalidate_exclusion_volume_preview();
+-            BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(": duplicate object into plate: index_pair [%1%,%2%], obj_id %3%") % new_obj_id % new_instance_id % object_copy->id().id;
++    if (copy_settings) {
++        new_plate->obj_to_instance_set = copy_plate_instances(*m_model, old_plate->obj_to_instance_set, plate_to_plate_offset);
++        new_plate->invalidate_exclusion_volume_preview();
++    } else {
++        ModelObjectPtrs objects = old_plate->get_objects_on_this_plate();
++        for (ModelObject* object : objects) {
++            auto* copy = m_model->add_object(*object);
++            const int id = int(m_model->objects.size()) - 1;
++            for (size_t i = 0; i < copy->instances.size(); ++i)
++                new_plate->obj_to_instance_set.emplace(id, int(i));
+         }
++        new_plate->translate_all_instance(plate_to_plate_offset);
+     }
+-    new_plate->translate_all_instance(plate_to_plate_offset);
+     // update the plates
+     wxGetApp().obj_list()->reload_all_plates();
+     return new_plate_index;
+diff --git a/src/slic3r/GUI/PartPlate.hpp b/src/slic3r/GUI/PartPlate.hpp
+index bfaf9c03..113f9ea1 100644
+--- a/src/slic3r/GUI/PartPlate.hpp
++++ b/src/slic3r/GUI/PartPlate.hpp
+@@ -934,7 +934,7 @@ public:
+     int create_plate(bool adjust_position = true);
+ 
+     // duplicate plate
+-    int duplicate_plate(int index);
++    int duplicate_plate(int index, bool copy_settings = false);
+ 
+     //destroy print which has the index of print_index
+     int destroy_print(int print_index);
+diff --git a/src/slic3r/GUI/PlateCyclerBatch.hpp b/src/slic3r/GUI/PlateCyclerBatch.hpp
+new file mode 100644
+index 00000000..6986f65a
+--- /dev/null
++++ b/src/slic3r/GUI/PlateCyclerBatch.hpp
+@@ -0,0 +1,17 @@
++#pragma once
++#include <algorithm>
++#include <optional>
++#include <stdexcept>
++#include <utility>
++
++namespace Slic3r { namespace GUI {
++inline std::optional<std::pair<int, int>> next_platecycler_batch(
++    int first, int last, int total, bool continue_batches, bool send_accepted)
++{
++    if (first < 1 || first > last || last > total)
++        throw std::runtime_error("Invalid PlateCycler plate range");
++    if (!send_accepted || !continue_batches || last == total) return std::nullopt;
++    const int width = last - first + 1;
++    return std::make_pair(last + 1, std::min(total, last + width));
++}
++} }
+diff --git a/src/slic3r/GUI/PlateCyclerPlateCopy.hpp b/src/slic3r/GUI/PlateCyclerPlateCopy.hpp
+new file mode 100644
+index 00000000..43eb464a
+--- /dev/null
++++ b/src/slic3r/GUI/PlateCyclerPlateCopy.hpp
+@@ -0,0 +1,36 @@
++#ifndef slic3r_PlateCyclerPlateCopy_hpp_
++#define slic3r_PlateCyclerPlateCopy_hpp_
++#include "libslic3r/Model.hpp"
++#include <map>
++#include <set>
++#include <stdexcept>
++#include <utility>
++
++namespace Slic3r { namespace GUI {
++// Copy only the instances that belong to this plate.
++inline std::set<std::pair<int, int>> copy_plate_instances(Model& model,
++    const std::set<std::pair<int, int>>& members, const Vec3d& offset)
++{
++    std::map<int, std::set<int>> objects;
++    for (const auto& member : members) {
++        if (member.first < 0 || member.first >= int(model.objects.size()) || member.second < 0 ||
++            member.second >= int(model.objects[member.first]->instances.size()))
++            throw std::runtime_error("The plate contains an invalid object instance");
++        objects[member.first].insert(member.second);
++    }
++    std::set<std::pair<int, int>> copies;
++    for (const auto& item : objects) {
++        auto* copy = model.add_object(*model.objects[item.first]);
++        const int object_id = int(model.objects.size()) - 1;
++        for (size_t i = copy->instances.size(); i-- > 0;)
++            if (!item.second.count(int(i))) copy->delete_instance(i);
++        for (size_t i = 0; i < copy->instances.size(); ++i) {
++            auto* instance = copy->instances[i];
++            instance->set_offset(instance->get_offset() + offset);
++            copies.emplace(object_id, int(i));
++        }
++    }
++    return copies;
++}
++} }
++#endif
+diff --git a/src/slic3r/GUI/Plater.cpp b/src/slic3r/GUI/Plater.cpp
+index e8df8160..e26ff828 100644
+--- a/src/slic3r/GUI/Plater.cpp
++++ b/src/slic3r/GUI/Plater.cpp
+@@ -23559,6 +23559,23 @@ int Plater::add_plate()
+     return new_plate;
+ }
+ 
++int Plater::duplicate_plate_for_platecycler()
++{
++    const int index = p->partplate_list.get_curr_plate_index();
++    if (!can_add_plate() || p->partplate_list.get_plate(index)->empty()) return -1;
++    take_snapshot(_u8L("Duplicate plate for PlateCycler"));
++    const int result = p->partplate_list.duplicate_plate(index, true);
++    if (result < 0) return result;
++    p->partplate_list.select_plate(result);
++    p->partplate_list.update_slice_context_to_current_plate(p->background_process);
++    p->sidebar->obj_list()->reload_all_plates();
++    update();
++    select_view_3D("3D");
++    if (wxGetApp().mainframe) wxGetApp().mainframe->select_tab(TAB_ID_PREPARE);
++    p->camera.requires_zoom_to_plate = REQUIRES_ZOOM_TO_ALL_PLATE;
++    return result;
++}
++
+ int Plater::duplicate_plate(int plate_index)
+ {
+     int index = plate_index, ret;
+diff --git a/src/slic3r/GUI/Plater.hpp b/src/slic3r/GUI/Plater.hpp
+index 9f96f45c..080110ac 100644
+--- a/src/slic3r/GUI/Plater.hpp
++++ b/src/slic3r/GUI/Plater.hpp
+@@ -873,6 +873,7 @@ public:
+     //BBS: delete the plate, index= -1 means the current plate
+     int delete_plate(int plate_index = -1);
+     int duplicate_plate(int plate_index = -1);
++    int duplicate_plate_for_platecycler();
+     //BBS: select the sliced plate by index
+     int select_sliced_plate(int plate_index, bool skip_zoom = false);
+     //BBS: set bed positions
+diff --git a/src/slic3r/GUI/SelectMachine.cpp b/src/slic3r/GUI/SelectMachine.cpp
+index 26441baf..413655d5 100644
+--- a/src/slic3r/GUI/SelectMachine.cpp
++++ b/src/slic3r/GUI/SelectMachine.cpp
+@@ -1,3 +1,5 @@
++#include <chrono>
++#include "Jobs/PlateCyclerStartGuard.hpp"
+ #include "SelectMachine.hpp"
+ #include "I18N.hpp"
+ 
+@@ -921,6 +923,203 @@ SelectMachineDialog::SelectMachineDialog(Plater *plater)
+     wxGetApp().UpdateDlgDarkUI(this);
+ }
+ 
++void SelectMachineDialog::configure_platecycler(std::function<void(int, int, bool, int, int, bool)> prepare, std::function<void()> consume, int first, int last, bool continue_batches, int loops, int cooldown, bool eject, bool current_plate_only)
++{
++    m_platecycler_current_only = current_plate_only;
++    m_platecycler_prepare = std::move(prepare);
++    m_platecycler_consume = std::move(consume);
++    m_platecycler_bundle.clear();
++    m_platecycler_send_consumed = false;
++    m_platecycler_recovery_review.clear();
++    if (!m_platecycler_options) {
++        m_platecycler_options = new wxPanel(m_scroll_area);
++        m_platecycler_options->SetBackgroundColour(m_colour_def_color);
++        auto* rows = new wxBoxSizer(wxVERTICAL);
++        auto* range = new wxBoxSizer(wxHORIZONTAL);
++        const int count = m_plater->get_partplate_list().get_plate_count();
++        range->Add(new wxStaticText(m_platecycler_options, wxID_ANY, (current_plate_only ? _L("Print plate") : _L("Print plates"))), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
++        m_platecycler_first = new wxSpinCtrl(m_platecycler_options, wxID_ANY);
++        m_platecycler_first->SetRange(1, count);
++        m_platecycler_first->SetValue(first);
++        m_platecycler_first->SetMinSize(wxSize(FromDIP(65), -1));
++        range->Add(m_platecycler_first, 0, wxRIGHT, FromDIP(6));
++        auto* to_label = new wxStaticText(m_platecycler_options, wxID_ANY, _L("to"));
++        range->Add(to_label, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
++        m_platecycler_last = new wxSpinCtrl(m_platecycler_options, wxID_ANY);
++        m_platecycler_last->SetRange(1, count);
++        m_platecycler_last->SetValue(last > 0 ? last : count);
++        m_platecycler_last->SetMinSize(wxSize(FromDIP(65), -1));
++        range->Add(m_platecycler_last, 0, wxRIGHT, FromDIP(12));
++        m_platecycler_after = new wxChoice(m_platecycler_options, wxID_ANY);
++        m_platecycler_after->Append(_L("Finish this batch"));
++        m_platecycler_after->Append(_L("Pause between batches"));
++        m_platecycler_after->SetSelection(continue_batches ? 1 : 0);
++        m_platecycler_after->SetToolTip(_L("Finish these plates. After changing filaments, click Print with PlateCycler again for the next group. Nothing resumes automatically."));
++        range->Add(m_platecycler_after, 0, wxALIGN_CENTER_VERTICAL);
++        if (current_plate_only) {
++            m_platecycler_first->SetRange(first, first);
++            m_platecycler_last->SetRange(first, first);
++            m_platecycler_first->Disable();
++            to_label->Hide();
++            m_platecycler_last->Hide();
++            m_platecycler_after->SetSelection(0);
++            m_platecycler_after->Hide();
++        }
++        rows->Add(range, 0, wxBOTTOM, FromDIP(10));
++        auto change_range = [this](wxSpinEvent&) {
++            if (m_platecycler_first->GetValue() > m_platecycler_last->GetValue())
++                m_platecycler_last->SetValue(m_platecycler_first->GetValue());
++            if (m_platecycler_mapping_first == m_platecycler_first->GetValue() &&
++                m_platecycler_mapping_last == m_platecycler_last->GetValue()) return;
++            m_platecycler_bundle.clear();
++            m_ams_mapping_result.clear();
++            reset_and_sync_ams_list();
++            auto* devices = wxGetApp().getDeviceManager();
++            if (auto* machine = devices ? devices->get_selected_machine() : nullptr) update_show_status(machine);
++            set_default_normal(selected_print_plate()->thumbnail_data);
++            Layout(); Fit();
++        };
++        m_platecycler_first->Bind(wxEVT_SPINCTRL, change_range);
++        m_platecycler_last->Bind(wxEVT_SPINCTRL, change_range);
++        auto text_range = [this](wxCommandEvent& event) {
++            event.Skip();
++            CallAfter([this, token = std::weak_ptr<int>(m_token)] {
++                if (token.expired() || m_platecycler_building || m_platecycler_send_consumed) return;
++                long first = 0, last = 0;
++                if (!m_platecycler_first->GetTextValue().ToLong(&first) ||
++                    !m_platecycler_last->GetTextValue().ToLong(&last) || first < 1 || first > last ||
++                    last > m_plater->get_partplate_list().get_plate_count()) return;
++                if (m_platecycler_mapping_first == first && m_platecycler_mapping_last == last) return;
++                m_platecycler_bundle.clear();
++                m_ams_mapping_result.clear();
++                reset_and_sync_ams_list();
++                auto* devices = wxGetApp().getDeviceManager();
++                if (auto* machine = devices ? devices->get_selected_machine() : nullptr) update_show_status(machine);
++                set_default_normal(selected_print_plate()->thumbnail_data);
++                Layout(); Fit();
++            });
++        };
++        m_platecycler_first->Bind(wxEVT_TEXT, text_range);
++        m_platecycler_last->Bind(wxEVT_TEXT, text_range);
++        m_platecycler_after->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { update_platecycler_summary(); Layout(); Fit(); });
++        auto* row = new wxBoxSizer(wxHORIZONTAL);
++        row->Add(new wxStaticText(m_platecycler_options, wxID_ANY, _L("PlateCycler")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(12));
++        row->Add(new wxStaticText(m_platecycler_options, wxID_ANY, _L("Cooling minutes")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
++        m_platecycler_cooldown = new wxSpinCtrl(m_platecycler_options, wxID_ANY);
++        m_platecycler_cooldown->SetRange(0, 60);
++        m_platecycler_cooldown->SetValue(cooldown);
++        m_platecycler_cooldown->SetMinSize(wxSize(FromDIP(65), -1));
++        row->Add(m_platecycler_cooldown, 0, wxRIGHT, FromDIP(12));
++        row->Add(new wxStaticText(m_platecycler_options, wxID_ANY, (current_plate_only ? _L("Repeat plate") : _L("Queue loops"))), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
++        m_platecycler_loops = new wxSpinCtrl(m_platecycler_options, wxID_ANY);
++        m_platecycler_loops->SetRange(1, 99);
++        m_platecycler_loops->SetValue(loops);
++        m_platecycler_loops->SetToolTip(current_plate_only
++            ? _L("Total prints of this plate, including the first. No extra beds are needed in the project.")
++            : _L("How many times to print the selected plate range."));
++        m_platecycler_loops->SetMinSize(wxSize(FromDIP(65), -1));
++        row->Add(m_platecycler_loops, 0, wxRIGHT, FromDIP(12));
++        m_platecycler_final_eject = new wxCheckBox(m_platecycler_options, wxID_ANY, _L("Eject last plate"));
++        m_platecycler_final_eject->SetValue(eject);
++        row->Add(m_platecycler_final_eject, 0, wxALIGN_CENTER_VERTICAL);
++        rows->Add(row);
++        m_platecycler_options->SetSizerAndFit(rows);
++        auto* options_parent = m_options_other->GetContainingSizer();
++        if (!options_parent) throw std::runtime_error("The print options layout is not ready");
++        options_parent->Add(m_platecycler_options, 0, wxEXPAND | wxALL, FromDIP(15));
++        m_platecycler_notice = new wxStaticText(m_scroll_area, wxID_ANY, wxEmptyString);
++        m_platecycler_notice->SetForegroundColour(wxGetApp().dark_mode() ? wxColour("#EFEFEF") : wxColour("#333333"));
++        options_parent->Add(m_platecycler_notice, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(15));
++        m_platecycler_notice->Hide();
++        m_platecycler_loops->Bind(wxEVT_SPINCTRL, [this](wxSpinEvent&) { update_platecycler_summary(); });
++        m_platecycler_loops->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { update_platecycler_summary(); });
++        m_platecycler_cooldown->Bind(wxEVT_SPINCTRL, [this](wxSpinEvent&) { update_platecycler_summary(); });
++        m_platecycler_cooldown->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { update_platecycler_summary(); });
++        m_platecycler_final_eject->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) { update_platecycler_summary(); });
++    }
++    reset_and_sync_ams_list();
++    update_platecycler_summary();
++    m_platecycler_options->Show();
++    m_button_ensure->SetLabel(_L("Print with PlateCycler"));
++    m_button_ensure->SetMinSize(wxSize(FromDIP(205), FromDIP(32)));
++    m_button_ensure->SetMaxSize(wxSize(-1, -1));
++    m_button_ensure->SetSize(wxSize(FromDIP(205), FromDIP(32)));
++    m_panel_prepare->Layout();
++    Layout();
++    Fit();
++}
++
++PartPlate* SelectMachineDialog::selected_print_plate() const
++{
++    auto& plates = m_plater->get_partplate_list();
++    if (!m_platecycler_first) return plates.get_curr_plate();
++    const int index = std::clamp(m_platecycler_first->GetValue() - 1, 0, std::max(0, plates.get_plate_count() - 1));
++    return plates.get_plate(index);
++}
++
++void SelectMachineDialog::update_platecycler_summary()
++{
++    if (!m_platecycler_first || !m_platecycler_notice || m_platecycler_building || m_platecycler_send_consumed) return;
++    const int first = m_platecycler_first->GetValue();
++    const int last = m_platecycler_last->GetValue();
++    const int loops = m_platecycler_loops->GetValue();
++    int count = 0;
++    double seconds = 0, grams = 0;
++    auto& plates = m_plater->get_partplate_list();
++    for (int i = first - 1; i < last && i < plates.get_plate_count(); ++i) {
++        auto* plate = plates.get_plate(i);
++        if (!plate || !plate->is_slice_result_ready_for_export()) continue;
++        ++count;
++        if (auto* result = plate->get_slice_result()) seconds += result->print_statistics.modes[0].time;
++        if (auto* print = plate->fff_print()) grams += print->print_statistics().total_weight;
++    }
++    seconds = seconds * loops + std::max(0, count * loops - (m_platecycler_final_eject->GetValue() ? 0 : 1)) * m_platecycler_cooldown->GetValue() * 60;
++    m_stext_time->SetLabel(from_u8(short_time(get_time_dhms(seconds))));
++    const bool inches = wxGetApp().app_config->get("use_inches") == "1";
++    m_stext_weight->SetLabel(wxString::Format(inches ? "%.2f oz" : "%.2f g", grams * loops * (inches ? 0.035274 : 1.0)));
++    wxString message = wxString::Format(count * loops == 1
++        ? _L("Plates %d to %d: %d print.") : _L("Plates %d to %d: %d prints."),
++        first, last, count * loops);
++    if (m_platecycler_current_only)
++        message = wxString::Format(count * loops == 1 ? _L("Plate %d: %d print.") : _L("Plate %d: %d prints."), first, count * loops);
++    if (m_filaments.size() > 4)
++        message += _L(" Choose a range using up to four filaments.");
++    else if (m_platecycler_after->GetSelection() == 1 && last < plates.get_plate_count())
++        message += _L(" Change filaments after this job, then print the next group.");
++    m_platecycler_notice->SetLabel(message);
++    m_platecycler_notice->Wrap(std::max(FromDIP(200), m_scroll_area->GetClientSize().GetWidth() - FromDIP(60)));
++    m_platecycler_notice->Show();
++}
++
++void SelectMachineDialog::show_platecycler_error(const wxString& message)
++{
++    prepare_mode();
++    if (m_platecycler_notice) {
++        m_platecycler_notice->SetLabel(message);
++        m_platecycler_notice->Wrap(std::max(FromDIP(200), m_scroll_area->GetClientSize().GetWidth() - FromDIP(60)));
++        m_platecycler_notice->Show();
++    }
++    Layout(); Fit();
++}
++
++void SelectMachineDialog::complete_platecycler(const std::string& bundle, std::shared_ptr<void> assets, const std::string& error)
++{
++    m_platecycler_building = false;
++    if (m_is_canceled || !IsShown())
++        return;
++    if (!error.empty() || bundle.empty()) {
++        prepare_mode();
++        show_platecycler_error(error.empty() ? _L("PlateCycler batch preparation failed.") : from_u8(error));
++        m_platecycler_options->Enable();
++        Enable_Send_Button(true);
++        return;
++    }
++    m_platecycler_bundle = bundle;
++    m_platecycler_assets = std::move(assets);
++    m_is_in_sending_mode = false;
++    on_send_print();
++}
++
+ void SelectMachineDialog::init_bind()
+ {
+     Bind(wxEVT_TIMER, &SelectMachineDialog::on_timer, this);
+@@ -1213,7 +1412,7 @@ bool SelectMachineDialog::do_ams_mapping(MachineObject *obj_,bool use_ams)
+     size_t nozzle_nums = full_config.option<ConfigOptionFloats>("nozzle_diameter")->values.size();
+ 
+     if (m_print_type == FROM_NORMAL) {
+-        m_filaments_map = wxGetApp().plater()->get_partplate_list().get_curr_plate()->get_real_filament_maps(project_config);
++        m_filaments_map = selected_print_plate()->get_real_filament_maps(project_config);
+     }
+ 
+     int filament_result = 0;
+@@ -1368,7 +1567,7 @@ bool SelectMachineDialog::get_ams_mapping_result(std::string &mapping_array_str,
+             std::vector<int> filament_maps;
+             Plater *         plater = wxGetApp().plater();
+             if (plater) {
+-                PartPlate *curr_plate = plater->get_partplate_list().get_curr_plate();
++                PartPlate *curr_plate = selected_print_plate();
+                 if (curr_plate) {
+                     filament_maps = curr_plate->get_filament_maps();
+                 } else {
+@@ -2471,7 +2670,7 @@ void SelectMachineDialog::show_status(PrintDialogStatus status, std::vector<wxSt
+         Enable_Send_Button(false);
+     } else if (status == PrintDialogStatus::PrintStatusTimelapseWarning) {  //this is warning
+         wxString   msg_text;
+-        PartPlate *plate = m_plater->get_partplate_list().get_curr_plate();
++        PartPlate *plate = selected_print_plate();
+         for (auto warning : plate->get_slice_result()->warnings) {
+             if (warning.msg == NOT_GENERATE_TIMELAPSE) {
+                 if (warning.error_code == "10014001") {
+@@ -2848,7 +3047,7 @@ void SelectMachineDialog::on_ok_btn(wxCommandEvent &event)
+         }
+     }
+ 
+-    PartPlate* plate = m_plater->get_partplate_list().get_curr_plate();
++    PartPlate* plate = selected_print_plate();
+ 
+     bool has_show_traditional_timelapse_waring = false;
+     for (auto warning : plate->get_slice_result()->warnings) {
+@@ -3386,7 +3585,7 @@ void SelectMachineDialog::start_timelapse_storage_check(MachineObject* obj)
+     // derive the timelapse layer count from the sliced print objects instead.
+     m_timelapse_total_layer = 0;
+     if (m_print_type == PrintFromType::FROM_NORMAL) {
+-        PartPlate* plate = m_plater->get_partplate_list().get_curr_plate();
++        PartPlate* plate = selected_print_plate();
+         if (plate && plate->fff_print()) {
+             for (const PrintObject* po : plate->fff_print()->objects())
+                 m_timelapse_total_layer = std::max(m_timelapse_total_layer, (int)po->layer_count());
+@@ -3570,6 +3769,22 @@ void SelectMachineDialog::navigate_to_timelapse_page()
+ 
+ void SelectMachineDialog::on_send_print()
+ {
++    if (m_platecycler_prepare && (m_platecycler_building || m_platecycler_send_consumed)) {
++        if (m_platecycler_send_consumed && !m_is_in_sending_mode)
++            show_platecycler_error(_L("This batch already had a send attempt. Close this window and choose Slice for PlateCycler again before retrying."));
++        return;
++    }
++    if (m_platecycler_prepare && m_platecycler_bundle.empty() &&
++        (m_platecycler_mapping_first != m_platecycler_first->GetValue() ||
++         m_platecycler_mapping_last != m_platecycler_last->GetValue())) {
++        reset_and_sync_ams_list();
++        show_platecycler_error(_L("The plate range changed. Check the AMS colors for this batch before printing."));
++        return;
++    }
++    if (m_platecycler_prepare && m_platecycler_bundle.empty() && m_filaments.size() > 4) {
++        show_platecycler_error(_L("These plates use more than four filaments. Choose a smaller plate range for this batch."));
++        return;
++    }
+     BOOST_LOG_TRIVIAL(info) << "print_job: on_ok to send";
+     m_is_canceled = false;
+     Enable_Send_Button(false);
+@@ -3589,8 +3804,8 @@ void SelectMachineDialog::on_send_print()
+     if (!dev) return;
+ 
+     MachineObject* obj_ = dev->get_selected_machine();
+-    assert(obj_->get_dev_id() == m_printer_last_select);
+     if (obj_ == nullptr) { return; }
++    assert(obj_->get_dev_id() == m_printer_last_select);
+ 
+     BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << ", print_job: for send task, current printer id =  " << m_printer_last_select << std::endl;
+     show_status(PrintDialogStatus::PrintStatusSending);
+@@ -3622,7 +3837,20 @@ void SelectMachineDialog::on_send_print()
+ 
+     get_ams_mapping_result(ams_mapping_array,ams_mapping_array2, ams_mapping_info);
+ 
+-    if (m_print_type == PrintFromType::FROM_NORMAL) {
++    if (m_platecycler_prepare && m_platecycler_bundle.empty()) {
++        m_platecycler_building = true;
++        m_platecycler_options->Disable();
++        m_status_bar->set_status_text(_L("Preparing PlateCycler batch"));
++        try {
++            m_platecycler_prepare(m_platecycler_loops->GetValue(), m_platecycler_cooldown->GetValue(), m_platecycler_final_eject->GetValue(),
++                m_platecycler_first->GetValue(), m_platecycler_last->GetValue(), m_platecycler_after->GetSelection() == 1);
++        } catch (const std::exception& error) {
++            complete_platecycler({}, {}, error.what());
++        }
++        return;
++    }
++
++    if (m_print_type == PrintFromType::FROM_NORMAL && !m_platecycler_prepare) {
+         result = m_plater->send_gcode(m_print_plate_idx, [this](int export_stage, int current, int total, bool& cancel) {
+             if (this->m_is_canceled) return;
+             bool     cancelled = false;
+@@ -3658,7 +3886,50 @@ void SelectMachineDialog::on_send_print()
+         }
+     }
+ 
++    if (m_platecycler_prepare) {
++        try {
++            const auto job_root = into_path(from_u8(m_platecycler_bundle)).parent_path();
++            const auto storage = job_root.parent_path().parent_path().parent_path();
++            const std::string unknown = PlateCyclerStartGuard::unknown_snapshot(storage, m_printer_last_select);
++            if (!unknown.empty()) {
++                const auto report_age = std::chrono::duration_cast<std::chrono::milliseconds>(
++                    std::chrono::system_clock::now() - obj_->last_push_time).count();
++                if (!PlateCyclerStartGuard::printer_ready_for_new_start(obj_->print_status,
++                        obj_->is_online() || obj_->is_connected(), obj_->is_info_ready(), report_age)) {
++                    show_platecycler_error(_L("The printer is busy, disconnected, or its status is out of date. Refresh the printer and try again when it is ready."));
++                    Enable_Send_Button(true); return;
++                }
++                // The existing Print click is the explicit new-start intent.
++                // No second confirmation or automatic transport retry is added.
++                m_platecycler_recovery_review = nlohmann::json{
++                    {"target",PlateCyclerStartGuard::target_key(m_printer_last_select)},
++                    {"snapshot",unknown},{"explicit_print_click",true}}.dump();
++                if (m_platecycler_notice) m_platecycler_notice->Hide();
++                boost::nowide::ofstream receipt((job_root / "recovery-request.json").string(), std::ios::binary);
++                receipt << m_platecycler_recovery_review; receipt.close();
++                if (!receipt) throw std::runtime_error("Could not save the PlateCycler recovery review");
++            }
++        } catch (const std::exception& error) {
++            prepare_mode(); m_is_in_sending_mode = false;
++            show_platecycler_error(from_u8(error.what())); Enable_Send_Button(true); return;
++        }
++    }
++
+     m_print_job = std::make_shared<PrintJob>(m_printer_last_select);
++    if (m_platecycler_prepare) {
++        m_platecycler_send_consumed = true;
++        if (m_platecycler_consume) m_platecycler_consume();
++        m_print_job->job_data.is_from_plater = false;
++        m_print_job->job_data.plate_idx = 0;
++        m_print_job->job_data._3mf_path = into_path(from_u8(m_platecycler_bundle));
++        m_print_job->job_data._3mf_config_path = m_print_job->job_data._3mf_path;
++        m_print_job->job_data.keep_alive = m_platecycler_assets;
++        m_print_job->job_data.single_start_attempt = true;
++        m_print_job->plate_data.is_valid = true;
++        m_print_job->plate_data.plate_count = 1;
++        m_print_job->plate_data.cur_plate_index = 1;
++        m_print_job->plate_data.bed_type = selected_print_plate()->get_bed_type(true);
++    }
+     m_print_job->m_dev_ip = obj_->get_dev_ip();
+     m_print_job->m_ftp_folder = obj_->get_ftp_folder();
+     m_print_job->m_access_code = obj_->get_access_code();
+@@ -3779,13 +4050,22 @@ void SelectMachineDialog::on_send_print()
+     BOOST_LOG_TRIVIAL(info) << "print_job: timelapse_option = " << timelapse_option;
+     BOOST_LOG_TRIVIAL(info) << "print_job: use_ams = " << m_print_job->task_use_ams;
+ 
+-    m_print_job->on_success([this]() { finish_mode(); });
++    m_print_job->on_success([this, token = std::weak_ptr<int>(m_token)]() {
++        if (token.expired()) return;
++        if (!m_platecycler_prepare) { finish_mode(); return; }
++        // Let PrintJob finalization finish before the modal owner destroys us.
++        CallAfter([this, token] {
++            if (!token.expired() && IsModal()) EndModal(wxID_OK);
++        });
++    });
+ 
+-    m_print_job->on_check_ip_address_fail([this]() {
++    m_print_job->on_check_ip_address_fail([this, token = std::weak_ptr<int>(m_token)]() {
++        if (token.expired()) return;
+         // Invoked from the PrintJob worker thread when the LAN pre-flight (file upload
+         // verification) fails. Marshal device/UI access to the main thread.
+-        CallAfter([this]()
++        CallAfter([this, token]()
+         {
++            if (token.expired()) return;
+             // Reset the dialog out of sending mode so the user can retry.
+             wxCommandEvent* evt = new wxCommandEvent(EVT_CLEAR_IPADDRESS);
+             wxQueueEvent(this, evt);
+@@ -4320,7 +4600,7 @@ void SelectMachineDialog::update_ams_check(MachineObject *obj)
+ void SelectMachineDialog::update_filament_change_count()
+ {
+     /*check filament change times*/
+-    PartPlate *  part_plate   = m_plater->get_partplate_list().get_curr_plate();
++    PartPlate *  part_plate   = selected_print_plate();
+     PrintBase *  print        = nullptr;
+     GCodeResult *gcode_result = nullptr;
+ 
+@@ -4781,7 +5061,7 @@ void SelectMachineDialog::update_show_status(MachineObject* obj_)
+ 
+     /*no valid gcode file*/
+     if (m_print_type == PrintFromType::FROM_NORMAL) {
+-        PartPlate* plate = m_plater->get_partplate_list().get_curr_plate();
++        PartPlate* plate = selected_print_plate();
+         if (plate && !plate->is_valid_gcode_file()) {
+             show_status(PrintDialogStatus::PrintStatusBlankPlate);
+             return;
+@@ -4811,7 +5091,7 @@ void SelectMachineDialog::update_show_status(MachineObject* obj_)
+     reset_timeout();
+ 
+     /*check print all*/
+-    if (!obj_->GetConfig()->SupportPrintAllPlates() && m_print_plate_idx == PLATE_ALL_IDX)
++    if (!m_platecycler_prepare && !obj_->GetConfig()->SupportPrintAllPlates() && m_print_plate_idx == PLATE_ALL_IDX)
+     {
+         show_status(PrintDialogStatus::PrintStatusNotSupportedPrintAll);
+         return;
+@@ -5319,7 +5599,7 @@ void SelectMachineDialog::update_show_status(MachineObject* obj_)
+ 
+ bool SelectMachineDialog::has_timelapse_warning(wxString &msg_text)
+ {
+-    PartPlate *plate = m_plater->get_partplate_list().get_curr_plate();
++    PartPlate *plate = selected_print_plate();
+     for (auto warning : plate->get_slice_result()->warnings) {
+         if (warning.msg == NOT_GENERATE_TIMELAPSE) {
+             if (warning.error_code == "10014001") {
+@@ -5408,6 +5688,10 @@ void SelectMachineDialog::on_dpi_changed(const wxRect &suggested_rect)
+         if (img_amsmapping_tip)img_amsmapping_tip->SetBitmap(ams_mapping_help_icon->bmp());
+     }
+     m_button_ensure->Rescale(); // ORCA
++    if (m_platecycler_prepare) {
++        m_button_ensure->SetMinSize(wxSize(FromDIP(205), FromDIP(32)));
++        m_panel_prepare->Layout();
++    }
+     m_status_bar->msw_rescale();
+ 
+     for (auto material1 : m_materialList) {
+@@ -5495,7 +5779,7 @@ void SelectMachineDialog::set_default()
+ 
+     if (m_print_type == PrintFromType::FROM_NORMAL) {
+         reset_and_sync_ams_list();
+-        set_default_normal(m_plater->get_partplate_list().get_curr_plate()->thumbnail_data);
++        set_default_normal(selected_print_plate()->thumbnail_data);
+     }
+     else if (m_print_type == PrintFromType::FROM_SDCARD_VIEW) {
+         update_page_turn_state(true);
+@@ -5565,7 +5849,24 @@ void SelectMachineDialog::reset_and_sync_ams_list()
+         }
+     }
+ 
+-    auto           extruders = wxGetApp().plater()->get_partplate_list().get_curr_plate()->get_used_filaments();
++    auto           extruders = selected_print_plate()->get_used_filaments();
++    if (m_platecycler_prepare) {
++        auto& plates = m_plater->get_partplate_list();
++        extruders.clear();
++        const int first = m_platecycler_first ? m_platecycler_first->GetValue() : 1;
++        const int last = m_platecycler_last ? m_platecycler_last->GetValue() : plates.get_plate_count();
++        m_platecycler_mapping_first = first;
++        m_platecycler_mapping_last = last;
++        for (int i = first - 1; i < last; ++i) {
++            auto* plate = plates.get_plate(i);
++            if (!plate || !plate->is_slice_result_ready_for_export())
++                continue;
++            for (const auto id : plate->get_used_filaments())
++                if (std::find(extruders.begin(), extruders.end(), id) == extruders.end())
++                    extruders.push_back(id);
++        }
++        std::sort(extruders.begin(), extruders.end());
++    }
+     BitmapCache    bmcache;
+     MaterialHash::iterator iter = m_materialList.begin();
+     while (iter != m_materialList.end()) {
+@@ -5588,7 +5889,7 @@ void SelectMachineDialog::reset_and_sync_ams_list()
+     if (use_double_extruder)
+     {
+         const auto& project_config = preset_bundle->project_config;
+-        m_filaments_map = wxGetApp().plater()->get_partplate_list().get_curr_plate()->get_real_filament_maps(project_config);
++        m_filaments_map = selected_print_plate()->get_real_filament_maps(project_config);
+     }
+ 
+     bool          selected_any      = false;
+@@ -6004,8 +6305,8 @@ void SelectMachineDialog::final_deal_edge_pixels_data(ThumbnailData &data)
+ void SelectMachineDialog::updata_thumbnail_data_after_connected_printer()
+ {
+     // change thumbnail_data
+-    ThumbnailData &input_data          = m_plater->get_partplate_list().get_curr_plate()->thumbnail_data;
+-    ThumbnailData &no_light_data = m_plater->get_partplate_list().get_curr_plate()->no_light_thumbnail_data;
++    ThumbnailData &input_data          = selected_print_plate()->thumbnail_data;
++    ThumbnailData &no_light_data = selected_print_plate()->no_light_thumbnail_data;
+     if (input_data.width == 0 || input_data.height == 0 || no_light_data.width == 0 || no_light_data.height == 0) {
+         wxGetApp().plater()->update_all_plate_thumbnails(false);
+     }
+@@ -6133,7 +6434,7 @@ void SelectMachineDialog::set_default_normal(const ThumbnailData &data)
+     // basic info
+     auto       aprint_stats = m_plater->get_partplate_list().get_current_fff_print().print_statistics();
+     wxString   time;
+-    PartPlate *plate = m_plater->get_partplate_list().get_curr_plate();
++    PartPlate *plate = selected_print_plate();
+     if (plate) {
+         if (plate->get_slice_result()) { time = wxString::Format("%s", short_time(get_time_dhms(plate->get_slice_result()->print_statistics.modes[0].time))); }
+     }
+@@ -6147,6 +6448,7 @@ void SelectMachineDialog::set_default_normal(const ThumbnailData &data)
+ 
+     m_stext_time->SetLabel(time);
+     m_stext_weight->SetLabel(weight);
++    if (m_platecycler_prepare) update_platecycler_summary();
+ }
+ 
+ void SelectMachineDialog::set_default_from_sdcard()
+@@ -6445,6 +6747,7 @@ void SelectMachineDialog::show_init() {
+ 
+ SelectMachineDialog::~SelectMachineDialog()
+ {
++    if (m_platecycler_prepare) m_token.reset();
+     delete m_refresh_timer;
+     if (m_timelapse_check_timer)
+         m_timelapse_check_timer->Stop();
+diff --git a/src/slic3r/GUI/SelectMachine.hpp b/src/slic3r/GUI/SelectMachine.hpp
+index 30ca7813..b34d5aec 100644
+--- a/src/slic3r/GUI/SelectMachine.hpp
++++ b/src/slic3r/GUI/SelectMachine.hpp
+@@ -16,6 +16,10 @@
+ #include "slic3r/GUI/DeviceCore/DevDefs.h"
+ #include "slic3r/GUI/Widgets/TextInput.hpp"
+ #include "slic3r/GUI/Jobs/PrintJob.hpp"
++#include <functional>
++#include <wx/checkbox.h>
++#include <wx/choice.h>
++#include <wx/spinctrl.h>
+ #include "libslic3r/GCode/ThumbnailData.hpp"
+ #include "slic3r/GUI/Widgets/StaticBox.hpp"
+ #include "libslic3r/CommonDefs.hpp"
+@@ -79,6 +83,7 @@ namespace Slic3r{
+ }
+ 
+ namespace Slic3r { namespace GUI {
++class PartPlate;
+ 
+ std::string get_nozzle_volume_type_cloud_string(NozzleVolumeType nozzle_volume_type);
+ void        print_ams_mapping_result(std::vector<FilamentInfo> &result);
+@@ -432,6 +437,27 @@ protected:
+     TextInput*                          m_rename_input{nullptr};
+     wxTimer*                            m_refresh_timer{ nullptr };
+     std::shared_ptr<PrintJob>           m_print_job;
++    bool m_platecycler_current_only{false};
++    wxPanel* m_platecycler_options{nullptr};
++    wxSpinCtrl* m_platecycler_cooldown{nullptr};
++    wxSpinCtrl* m_platecycler_loops{nullptr};
++    wxSpinCtrl* m_platecycler_first{nullptr};
++    wxSpinCtrl* m_platecycler_last{nullptr};
++    wxChoice* m_platecycler_after{nullptr};
++    int m_platecycler_mapping_first{0};
++    int m_platecycler_mapping_last{0};
++    wxCheckBox* m_platecycler_final_eject{nullptr};
++    std::function<void(int, int, bool, int, int, bool)> m_platecycler_prepare;
++    std::function<void()> m_platecycler_consume;
++    std::string m_platecycler_bundle;
++    std::string m_platecycler_recovery_review;
++    wxStaticText* m_platecycler_notice{nullptr};
++    void show_platecycler_error(const wxString& message);
++    void update_platecycler_summary();
++    PartPlate* selected_print_plate() const;
++    std::shared_ptr<void> m_platecycler_assets;
++    bool m_platecycler_building{false};
++    bool m_platecycler_send_consumed{false};
+     wxScrolledWindow*                   m_sw_print_failed_info{nullptr};
+     ScalableBitmap *                    rename_editable{nullptr};
+     ScalableBitmap *                    rename_editable_light{nullptr};
+@@ -472,6 +498,8 @@ public:
+ public:
+     SelectMachineDialog(Plater *plater = nullptr);
+     ~SelectMachineDialog();
++    void configure_platecycler(std::function<void(int, int, bool, int, int, bool)> prepare, std::function<void()> consume, int first = 1, int last = 0, bool continue_batches = false, int loops = 1, int cooldown = 10, bool eject = true, bool current_plate_only = false);
++    void complete_platecycler(const std::string& bundle, std::shared_ptr<void> assets, const std::string& error);
+ 
+     void init_bind();
+     void init_timer();
+diff --git a/src/slic3r/plugin/PluginLoader.cpp b/src/slic3r/plugin/PluginLoader.cpp
+index ca4f74c9..98502275 100644
+--- a/src/slic3r/plugin/PluginLoader.cpp
++++ b/src/slic3r/plugin/PluginLoader.cpp
+@@ -23,6 +23,9 @@
+ #include <boost/filesystem/directory.hpp>
+ #include <boost/filesystem/file_status.hpp>
+ #include <boost/log/trivial.hpp>
++#ifdef _WIN32
++#include <boost/nowide/convert.hpp>
++#endif
+ #include <slic3r/Utils/BoostProcessCompat.hpp>
+ #include "slic3r/plugin/PluginDescriptor.hpp"
+ #include <optional>
+@@ -512,7 +515,17 @@ bool install_packages(const std::vector<std::string>& pkgs, std::string& error)
+         namespace process = boost::process;
+ 
+         process::ipstream std_err;
+-        process::child    child(uv_path, process::args(args),
++#ifdef _WIN32
++        const std::wstring native_uv_path = boost::nowide::widen(uv_path);
++        std::vector<std::wstring> native_args;
++        native_args.reserve(args.size());
++        for (const auto& arg : args)
++            native_args.push_back(boost::nowide::widen(arg));
++#else
++        const auto& native_uv_path = uv_path;
++        const auto& native_args = args;
++#endif
++        process::child    child(native_uv_path, process::args(native_args),
+ #ifdef _WIN32
+                                 // uv.exe (and the python.exe it spawns) are console-subsystem programs.
+                                 // OrcaSlicer is a GUI app with no console of its own, so without this flag
+diff --git a/src/slic3r/plugin/host/PluginHostPlateCycler.cpp b/src/slic3r/plugin/host/PluginHostPlateCycler.cpp
+new file mode 100644
+index 00000000..176d43e5
+--- /dev/null
++++ b/src/slic3r/plugin/host/PluginHostPlateCycler.cpp
+@@ -0,0 +1,336 @@
++#include "PluginHostPlateCycler.hpp"
++#include "slic3r/plugin/PluginManager.hpp"
++#include "slic3r/plugin/PythonPluginInterface.hpp"
++#include "slic3r/GUI/ActionRegistry.hpp"
++#include "slic3r/GUI/GUI_App.hpp"
++#include "slic3r/GUI/GUI.hpp"
++#include "slic3r/GUI/GUI_Utils.hpp"
++#include "slic3r/GUI/MainFrame.hpp"
++#include "slic3r/GUI/PartPlate.hpp"
++#include "slic3r/GUI/Plater.hpp"
++#include "slic3r/GUI/SelectMachine.hpp"
++#include "slic3r/GUI/PlateCyclerBatch.hpp"
++#include "libslic3r/PresetBundle.hpp"
++#include "libslic3r/Model.hpp"
++#include "libslic3r/Format/bbs_3mf.hpp"
++#include <boost/filesystem.hpp>
++#include <boost/uuid/random_generator.hpp>
++#include <boost/uuid/uuid_io.hpp>
++#include <nlohmann/json.hpp>
++#include <wx/timer.h>
++#include <wx/event.h>
++#include <wx/utils.h>
++#include <map>
++#include <cstddef>
++#include <algorithm>
++#include <vector>
++#include <stdexcept>
++#include <memory>
++#include <string>
++#include <utility>
++
++namespace Slic3r { namespace platecycler {
++namespace fs = boost::filesystem;
++using json = nlohmann::json;
++using namespace GUI;
++namespace {
++
++// These assets can outlive the Python plugin: PrintJob keeps its own reference
++// until the native upload/start operation has finished. Never recursively erase
++// a plugin-selected path; only the fixed, internally generated files are removed.
++struct Assets {
++    fs::path root;
++    explicit Assets(fs::path path) : root(std::move(path)) {}
++    ~Assets() {
++        boost::system::error_code ec;
++        for (const auto* name : {"sliced.3mf", "combined.gcode", "combined.partial", "prepared.gcode.3mf", "recovery-request.json"})
++            fs::remove(root / name, ec);
++        fs::remove(root, ec);
++        fs::remove(root.parent_path(), ec);
++    }
++};
++
++struct Session : wxEvtHandler, std::enable_shared_from_this<Session> {
++    std::string owner;
++    std::string print_action;
++    std::string build_action;
++    std::string model;
++    std::shared_ptr<Assets> assets;
++    wxTimer timer{this};
++    SelectMachineDialog* dialog{nullptr};
++    json build_request;
++    std::string published;
++    std::string error;
++    bool ready{false};
++    bool building{false};
++    bool active{true};
++    bool sent{false};
++    int idle_ticks{0};
++    int first_plate{1};
++    int last_plate{0};
++    bool continue_batches{false};
++    bool pending_queue{false};
++    bool current_plate_only{false};
++    bool queue_changed{false};
++    std::vector<std::size_t> queue_project_ids;
++    int loops{1};
++    int cooldown{10};
++    bool final_eject{true};
++
++    Session() { Bind(wxEVT_TIMER, [this](wxTimerEvent&) { poll(); }); }
++    ~Session() override { timer.Stop(); }
++    void toolbar(bool enabled) {
++        if (wxGetApp().mainframe)
++            wxGetApp().mainframe->set_plugin_print_action(owner,
++                AppAction::compose_id("plugin_script_action", print_action, owner), enabled);
++    }
++    bool slices_valid() const {
++        auto* plater = wxGetApp().plater();
++        if (!plater) return false;
++        auto& plates = plater->get_partplate_list();
++        if (current_plate_only) {
++            if (first_plate < 1 || first_plate > plates.get_plate_count()) return false;
++            auto* plate = plates.get_plate(first_plate - 1);
++            return plate && plate->is_slice_result_ready_for_export();
++        }
++        return plates.get_plate_count() > 0 && plates.is_all_slice_results_ready_for_print();
++    }
++    std::vector<std::size_t> current_project_ids() const {
++        auto* plater = wxGetApp().plater();
++        if (!plater) return {};
++        std::vector<std::size_t> ids{std::size_t(plater->get_partplate_list().get_plate_count())};
++        for (const auto* object : plater->model().objects) {
++            ids.push_back(object->id().id);
++            for (const auto* instance : object->instances) ids.push_back(instance->id().id);
++        }
++        return ids;
++    }
++    void poll() {
++        if (!active || !PluginManager::instance().is_plugin_loaded(owner)) {
++            timer.Stop();
++            return;
++        }
++        auto* plater = wxGetApp().plater();
++        const bool valid = slices_valid();
++        if ((pending_queue || current_plate_only) && current_project_ids() != queue_project_ids) queue_changed = true;
++        if (pending_queue && !valid) queue_changed = true;
++        if (queue_changed) {
++            ready = false;
++            error = "The project changed. Choose Slice for PlateCycler again and select the plates to print.";
++            toolbar(false);
++            return;
++        }
++        if (valid && !ready) { ready = true; error.clear(); toolbar(!building && !sent); }
++        else if (!valid && ready) { ready = false; toolbar(false); }
++        if (!valid && !plater->is_background_process_slicing()) {
++            // The native slicer owns its error/cancel presentation. Do not open a
++            // second plugin settings dialog when its slice operation did not finish.
++            if (++idle_ticks > 8) error = "Slicing did not finish. Resolve the slicer's error or cancellation and slice again.";
++        } else idle_ticks = 0;
++    }
++    void export_slices() {
++        if (!active || !slices_valid())
++            throw std::runtime_error(current_plate_only ? "Slice the selected plate before printing with PlateCycler" : "Slice every plate before printing with PlateCycler");
++        const std::string current_model = wxGetApp().preset_bundle->full_config().opt_string("printer_model");
++        if (current_model != model)
++            throw std::runtime_error("The printer profile changed. Slice for PlateCycler again");
++        const fs::path source = assets->root / "sliced.3mf";
++        if (wxGetApp().plater()->export_3mf(source,
++                SaveStrategy::Silence | SaveStrategy::SkipModel | SaveStrategy::WithGcode | SaveStrategy::SkipAuxiliary,
++                PLATE_ALL_IDX) != 0)
++            throw std::runtime_error("Could not prepare the sliced PlateCycler queue");
++    }
++    void build(int loops, int cooldown, bool final_eject, int first = 1, int last = 0, bool keep_queue = false) {
++        const int total = wxGetApp().plater()->get_partplate_list().get_plate_count();
++        if (current_plate_only) {
++            if (last == 0) { first = first_plate; last = first_plate; }
++            if (first != first_plate || last != first_plate || keep_queue)
++                throw std::runtime_error("Only the sliced current plate can be printed in this session");
++        }
++        if (last == 0) last = total;
++        if (first < 1 || first > last || last > total)
++            throw std::runtime_error("Choose a valid first and last plate");
++        first_plate = first;
++        last_plate = last;
++        continue_batches = keep_queue;
++        this->loops = loops;
++        this->cooldown = cooldown;
++        this->final_eject = final_eject;
++        if (building || sent || !active)
++            throw std::runtime_error("This PlateCycler batch is already being prepared or sent");
++        if (loops < 1 || loops > 99 || cooldown < 0 || cooldown > 60)
++            throw std::runtime_error("Invalid PlateCycler batch settings");
++        if (!slices_valid())
++            throw std::runtime_error("The project changed. Slice for PlateCycler again");
++        building = true;
++        published.clear();
++        boost::system::error_code remove_error;
++        for (const auto* name : {"combined.gcode", "combined.partial", "prepared.gcode.3mf", "recovery-request.json"})
++            fs::remove(assets->root / name, remove_error);
++        toolbar(false);
++        build_request = {{"source", into_u8(from_path(assets->root / "sliced.3mf"))},
++            {"destination", into_u8(from_path(assets->root / "prepared.gcode.3mf"))},
++            {"combined", into_u8(from_path(assets->root / "combined.gcode"))},
++            {"printer_model", model}, {"loops", loops}, {"cooldown", cooldown}, {"final_eject", final_eject},
++            {"first_plate", first_plate}, {"last_plate", last_plate}};
++        const std::weak_ptr<Session> weak = shared_from_this();
++        const auto keeper = shared_from_this();
++        auto launch = PluginManager::instance().launch_script_capability(owner, build_action,
++            [weak, keeper](const ScriptCompletion& completion) {
++                const bool ok = !completion.cancelled && completion.error.empty() &&
++                    completion.result.status == PluginResult::Success;
++                const std::string message = completion.cancelled ? "Batch preparation cancelled" :
++                    (!completion.error.empty() ? completion.error : completion.result.message);
++                wxGetApp().CallAfter([weak, keeper, ok, message] {
++                    auto session = weak.lock();
++                    if (!session || !session->active) return;
++                    session->building = false;
++                    session->error = ok && !session->published.empty() ? "" :
++                        (message.empty() ? "PlateCycler batch preparation failed" : message);
++                    if (session->dialog)
++                        session->dialog->complete_platecycler(session->error.empty() ? session->published : "",
++                            session->assets, session->error);
++                    else session->toolbar(session->ready && !session->sent);
++                });
++            });
++        if (!launch.launched_async) {
++            building = false;
++            throw std::runtime_error("Could not start PlateCycler batch preparation");
++        }
++    }
++};
++
++std::map<std::string, std::shared_ptr<Session>> sessions;
++std::shared_ptr<Session> get(const std::string& owner) {
++    if (owner.empty()) throw std::runtime_error("A plugin callback context is required");
++    const auto found = sessions.find(owner);
++    if (found == sessions.end() || !found->second->active)
++        throw std::runtime_error("Slice for PlateCycler first");
++    return found->second;
++}
++} // namespace
++
++void begin(const std::string& owner, const std::string& root, const std::string& print_action, const std::string& build_action, bool current_plate_only)
++{
++    if (owner.empty()) throw std::runtime_error("A plugin callback context is required");
++    auto* plater = wxGetApp().plater();
++    if (!plater || !wxGetApp().preset_bundle) throw std::runtime_error("The project is not ready");
++    auto existing = sessions.find(owner);
++    if (existing != sessions.end() && (existing->second->building || existing->second->dialog))
++        throw std::runtime_error("Close the current print dialog before slicing another batch");
++    const fs::path storage = fs::canonical(PluginManager::instance().get_storage_dir(owner));
++    const fs::path requested = fs::canonical(into_path(from_u8(root)));
++    const fs::path relative = fs::relative(requested, storage);
++    std::vector<std::string> parts;
++    for (const auto& part : relative) parts.push_back(part.string());
++    if (parts.size() != 3 || parts[0] != "sessions" || parts[2] != "job" || !fs::is_directory(requested))
++        throw std::runtime_error("PlateCycler job storage must belong to the calling plugin");
++    const std::string model = wxGetApp().preset_bundle->full_config().opt_string("printer_model");
++    if (model != "Bambu Lab A1" && model != "Bambu Lab A1 mini")
++        throw std::runtime_error("PlateCycler requires an A1 or A1 mini profile");
++    auto session = std::make_shared<Session>();
++    session->owner = owner;
++    session->print_action = print_action;
++    session->build_action = build_action;
++    session->model = model;
++    session->current_plate_only = current_plate_only;
++    if (current_plate_only) {
++        auto* plate = plater->get_partplate_list().get_curr_plate();
++        if (!plate || !plate->has_printable_instances())
++            throw std::runtime_error("Add a printable object to the current plate first");
++        session->first_plate = plater->get_partplate_list().get_curr_plate_index() + 1;
++        session->last_plate = session->first_plate;
++        session->queue_project_ids = session->current_project_ids();
++    }
++    session->assets = std::make_shared<Assets>(requested);
++    session->toolbar(false);
++    sessions[owner] = session;
++    plater->exit_gizmo();
++    plater->update(true, true);
++    if (!session->slices_valid())
++        wxPostEvent(plater, SimpleEvent(current_plate_only ? EVT_GLTOOLBAR_SLICE_PLATE : EVT_GLTOOLBAR_SLICE_ALL));
++    plater->select_view_3D("Preview");
++    session->timer.Start(250);
++    session->poll();
++}
++
++void show_print(const std::string& owner)
++{
++    auto session = get(owner);
++    if (session->building || session->dialog || session->sent)
++        throw std::runtime_error("This PlateCycler batch is already being prepared or sent");
++    session->poll();
++    if (session->queue_changed) throw std::runtime_error(session->error);
++    session->export_slices();
++    SelectMachineDialog dialog(wxGetApp().plater());
++    session->dialog = &dialog;
++    const std::weak_ptr<Session> weak = session;
++    dialog.configure_platecycler([weak](int loops, int cooldown, bool eject, int first, int last, bool keep_queue) {
++        auto current = weak.lock();
++        if (!current || !current->active) throw std::runtime_error("PlateCycler was unloaded");
++        current->build(loops, cooldown, eject, first, last, keep_queue);
++    }, [weak] { if (auto current = weak.lock()) { current->sent = true; current->toolbar(false); } },
++        session->first_plate, session->last_plate, session->continue_batches, session->loops, session->cooldown, session->final_eject, session->current_plate_only);
++    dialog.set_print_type(PrintFromType::FROM_NORMAL);
++    dialog.prepare(PLATE_ALL_IDX);
++    const int result = dialog.ShowModal();
++    session->dialog = nullptr;
++    if (result == wxID_OK && session->sent) {
++        wxGetApp().plater()->select_view_3D("3D");
++        wxGetApp().mainframe->select_tab(TAB_ID_PREPARE);
++        session->pending_queue = false;
++        const int total = wxGetApp().plater()->get_partplate_list().get_plate_count();
++        if (auto next = next_platecycler_batch(session->first_plate, session->last_plate, total,
++                session->continue_batches, result == wxID_OK && session->sent)) {
++            session->first_plate = next->first;
++            session->last_plate = next->second;
++            // PrintJob retains the previous assets until upload finalization ends.
++            const auto root = session->assets->root.parent_path().parent_path() /
++                boost::uuids::to_string(boost::uuids::random_generator()()) / "job";
++            fs::create_directories(root);
++            session->assets = std::make_shared<Assets>(root);
++            session->published.clear();
++            session->sent = false;
++            session->queue_project_ids = session->current_project_ids();
++            session->pending_queue = true;
++        }
++    }
++    session->toolbar(session->ready && !session->building && !session->sent);
++}
++
++json request(const std::string& owner) {
++    auto session = get(owner);
++    if (!session->building) throw std::runtime_error("No PlateCycler batch preparation is active");
++    return session->build_request;
++}
++void publish(const std::string& owner, const std::string& path) {
++    auto session = get(owner);
++    const fs::path expected = session->assets->root / "prepared.gcode.3mf";
++    if (!session->building || !fs::is_regular_file(expected) ||
++        fs::canonical(into_path(from_u8(path))) != fs::canonical(expected) || fs::file_size(expected) == 0)
++        throw std::runtime_error("The prepared PlateCycler package is not valid for this job");
++    session->published = path;
++}
++json status(const std::string& owner) {
++    auto session = get(owner);
++    session->poll();
++    return {{"ready",session->ready},{"building",session->building},{"sent",session->sent},
++        {"dialog_open",session->dialog != nullptr},{"error",session->error},{"published",session->published},{"printer_model",session->model},{"first_plate",session->first_plate},{"last_plate",session->last_plate},{"continue_batches",session->continue_batches},{"current_plate_only",session->current_plate_only}};
++}
++void export_batch(const std::string& owner, int loops, int cooldown, bool final_eject, int first_plate, int last_plate) {
++    auto session = get(owner);
++    if (session->building || session->dialog || session->sent)
++        throw std::runtime_error("This PlateCycler batch is already being prepared or sent");
++    session->export_slices();
++    session->build(loops,cooldown,final_eject,first_plate,last_plate);
++}
++void close(const std::string& owner) {
++    const auto found = sessions.find(owner);
++    if (found == sessions.end()) return;
++    auto session = found->second;
++    session->active = false;
++    session->timer.Stop();
++    if (session->dialog && session->dialog->IsModal()) session->dialog->EndModal(wxID_CANCEL);
++    sessions.erase(found);
++}
++} } // namespace Slic3r::platecycler
+diff --git a/src/slic3r/plugin/host/PluginHostPlateCycler.hpp b/src/slic3r/plugin/host/PluginHostPlateCycler.hpp
+new file mode 100644
+index 00000000..b9035c82
+--- /dev/null
++++ b/src/slic3r/plugin/host/PluginHostPlateCycler.hpp
+@@ -0,0 +1,18 @@
++#pragma once
++
++#include <nlohmann/json_fwd.hpp>
++#include <memory>
++#include <string>
++
++namespace Slic3r {
++namespace GUI { class Plater; }
++namespace platecycler {
++void begin(const std::string& owner, const std::string& root, const std::string& print_action, const std::string& build_action, bool current_plate_only = false);
++void show_print(const std::string& owner);
++nlohmann::json request(const std::string& owner);
++void publish(const std::string& owner, const std::string& path);
++nlohmann::json status(const std::string& owner);
++void export_batch(const std::string& owner, int loops, int cooldown, bool final_eject, int first_plate = 1, int last_plate = 0);
++void close(const std::string& owner);
++} // namespace platecycler
++} // namespace Slic3r
+diff --git a/src/slic3r/plugin/host/PluginHostUi.cpp b/src/slic3r/plugin/host/PluginHostUi.cpp
+index 3ac050fe..77ae2934 100644
+--- a/src/slic3r/plugin/host/PluginHostUi.cpp
++++ b/src/slic3r/plugin/host/PluginHostUi.cpp
+@@ -1,4 +1,6 @@
+ #include "PluginHostUi.hpp"
++#include "PluginHostPlateCycler.hpp"
++#include "slic3r/plugin/PluginJsonPy.hpp"
+ 
+ #include <pybind11/pytypes.h>
+ #include <pybind11/gil.h>
+@@ -11,6 +13,7 @@
+ #include <exception>
+ #include <slic3r/GUI/GUI_App.hpp>
+ #include <slic3r/GUI/MainFrame.hpp>
++#include <slic3r/GUI/ActionRegistry.hpp>
+ #include <slic3r/GUI/MsgDialog.hpp>
+ #include <slic3r/GUI/Plater.hpp>
+ #include <slic3r/GUI/DockPanel.hpp>
+@@ -63,7 +66,13 @@ struct GilSafeCallable
+ {
+     py::object fn;
+     std::atomic_bool active{true};
+-    explicit GilSafeCallable(py::object f) : fn(std::move(f)) {}
++    const std::string plugin_key;
++    const std::string capability_name;
++    explicit GilSafeCallable(py::object f)
++        : fn(std::move(f))
++        , plugin_key(PluginAuditManager::instance().current_plugin())
++        , capability_name(PluginAuditManager::instance().current_capability())
++    {}
+     void disable()
+     {
+         active.store(false, std::memory_order_release);
+@@ -95,9 +104,12 @@ GUI::WebDialog::MessageHandler make_message_adapter(py::object on_message)
+     if (!holder)
+         return nullptr;
+     return [holder](const json& data) {
++        if (!holder->active.load(std::memory_order_acquire) || holder->plugin_key.empty())
++            return;
+         PythonGILState gil;
+         if (!gil)
+             return;
++        ScopedPluginAuditContext audit_scope(holder->plugin_key, holder->capability_name);
+         try {
+             holder->fn(json_to_py(data));
+         } catch (py::error_already_set& e) {
+@@ -113,9 +125,12 @@ GUI::WebDialog::SubmitHandler make_submit_adapter(py::object on_submit)
+     if (!holder)
+         return nullptr;
+     return [holder](const json& data) {
++        if (!holder->active.load(std::memory_order_acquire) || holder->plugin_key.empty())
++            return;
+         PythonGILState gil;
+         if (!gil)
+             return;
++        ScopedPluginAuditContext audit_scope(holder->plugin_key, holder->capability_name);
+         try {
+             holder->fn(json_to_py(data));
+         } catch (py::error_already_set& e) {
+@@ -132,9 +147,12 @@ std::function<void()> make_close_adapter(const CallablePtr& holder)
+     if (!holder)
+         return nullptr;
+     return [holder]() {
++        if (!holder->active.load(std::memory_order_acquire) || holder->plugin_key.empty())
++            return;
+         PythonGILState gil;
+         if (!gil)
+             return;
++        ScopedPluginAuditContext audit_scope(holder->plugin_key, holder->capability_name);
+         try {
+             holder->fn();
+         } catch (py::error_already_set& e) {
+@@ -801,6 +819,65 @@ void PluginHostUi::RegisterBindings(pybind11::module_& host)
+         .value("ErrorNotificationLevel", GUI::NotificationManager::NotificationLevel::ErrorNotificationLevel)
+         .export_values();
+ 
++    const auto require_owner = [] {
++        const std::string owner = PluginAuditManager::instance().current_plugin();
++        if (owner.empty()) throw std::runtime_error("A plugin callback context is required");
++        return owner;
++    };
++    ui.def("native_platecycler_slice", [require_owner](const std::string& root, const std::string& print_action, const std::string& build_action, bool current_plate_only) {
++        const auto owner = require_owner();
++        run_on_ui_blocking([&] { platecycler::begin(owner, root, print_action, build_action, current_plate_only); });
++    }, py::arg("root"), py::arg("print_action"), py::arg("build_action"), py::arg("current_plate_only") = false);
++    ui.def("native_platecycler_print", [require_owner] {
++        const auto owner = require_owner();
++        run_on_ui_blocking([&] { platecycler::show_print(owner); });
++    });
++    ui.def("native_platecycler_request", [require_owner] {
++        const auto owner = require_owner();
++        return json_to_py(run_on_ui_blocking([&] { return platecycler::request(owner); }));
++    });
++    ui.def("native_platecycler_publish", [require_owner](const std::string& path) {
++        const auto owner = require_owner();
++        run_on_ui_blocking([&] { platecycler::publish(owner, path); });
++    }, py::arg("path"));
++    ui.def("native_platecycler_status", [require_owner] {
++        const auto owner = require_owner();
++        return json_to_py(run_on_ui_blocking([&] { return platecycler::status(owner); }));
++    });
++    ui.def("native_platecycler_export", [require_owner](int loops, int cooldown, bool final_eject, int first_plate, int last_plate) {
++        const auto owner = require_owner();
++        run_on_ui_blocking([&] { platecycler::export_batch(owner, loops, cooldown, final_eject, first_plate, last_plate); });
++    }, py::arg("loops") = 1, py::arg("cooldown") = 10, py::arg("final_eject") = true, py::arg("first_plate") = 1, py::arg("last_plate") = 0);
++    ui.def("native_platecycler_close", [require_owner] {
++        const auto owner = require_owner();
++        run_on_ui_blocking([&] {
++            platecycler::close(owner);
++            if (GUI::wxGetApp().mainframe) GUI::wxGetApp().mainframe->clear_plugin_print_action(owner);
++        });
++    });
++
++    ui.def("set_primary_print_action", [](const std::string& name, bool ready) {
++        const std::string owner = PluginAuditManager::instance().current_plugin();
++        if (owner.empty())
++            throw std::runtime_error("set_primary_print_action() requires a plugin callback");
++        const std::string id = GUI::AppAction::compose_id("plugin_script_action", name, owner);
++        run_on_ui_blocking([&] {
++            if (!GUI::wxGetApp().mainframe)
++                throw std::runtime_error("The main frame is not available");
++            GUI::wxGetApp().mainframe->set_plugin_print_action(owner, id, ready);
++        });
++    }, py::arg("action"), py::arg("ready") = false,
++       "Use this plugin's Script action for the primary Print button; ready controls availability.");
++    ui.def("clear_primary_print_action", [] {
++        const std::string owner = PluginAuditManager::instance().current_plugin();
++        if (owner.empty())
++            throw std::runtime_error("clear_primary_print_action() requires a plugin callback");
++        run_on_ui_blocking([&] {
++            if (GUI::wxGetApp().mainframe)
++                GUI::wxGetApp().mainframe->clear_plugin_print_action(owner);
++        });
++    }, "Restore the native Print action when the calling plugin owns its override.");
++
+     ui.def("push_notification", &plater_notification, py::arg("notification_level"), py::arg("text"),
+            py::arg("hyper_text") = "", py::arg("on_click") = py::none(),
+            "Push a plater notification. hyper_text is an underlined label; on_click() is called when it is clicked "
+@@ -813,6 +890,9 @@ void PluginHostUi::close_windows_for_plugin(const std::string& plugin_key)
+         return;
+ 
+     auto teardown = [plugin_key]() {
++        platecycler::close(plugin_key);
++        if (GUI::wxGetApp().mainframe)
++            GUI::wxGetApp().mainframe->clear_plugin_print_action(plugin_key);
+         for (auto& callback : UiRegistry::instance().take_callbacks_for_plugin(plugin_key))
+             callback->disable();
+ 
+diff --git a/src/slic3r/plugin/pluginTypes/script/ScriptPluginCapability.cpp b/src/slic3r/plugin/pluginTypes/script/ScriptPluginCapability.cpp
+index f9ff379c..f5a37f1c 100644
+--- a/src/slic3r/plugin/pluginTypes/script/ScriptPluginCapability.cpp
++++ b/src/slic3r/plugin/pluginTypes/script/ScriptPluginCapability.cpp
+@@ -20,6 +20,7 @@ void ScriptPluginCapability::RegisterBindings(pybind11::module_& module)
+     py::class_<ScriptPluginCapability, PluginCapabilityInterface, PyScriptPluginCapabilityTrampoline, std::shared_ptr<ScriptPluginCapability>>(script, "ScriptPluginCapabilityBase")
+         .def(py::init<>())
+         .def("get_type", &ScriptPluginCapability::get_type)
++        .def("is_slice_menu_action", &ScriptPluginCapability::is_slice_menu_action)
+         .def("execute", &ScriptPluginCapability::execute);
+ }
+ } // namespace Slic3r
+diff --git a/src/slic3r/plugin/pluginTypes/script/ScriptPluginCapability.hpp b/src/slic3r/plugin/pluginTypes/script/ScriptPluginCapability.hpp
+index 59055d7c..1a22f523 100644
+--- a/src/slic3r/plugin/pluginTypes/script/ScriptPluginCapability.hpp
++++ b/src/slic3r/plugin/pluginTypes/script/ScriptPluginCapability.hpp
+@@ -12,6 +12,9 @@ public:
+ 
+     virtual ExecutionResult execute() = 0;
+ 
++    // Optional placement; existing plugins stay absent from the Slice dropdown.
++    virtual bool is_slice_menu_action() const { return false; }
++
+     static void RegisterBindings(pybind11::module_ &module);
+ };
+ } // namespace Slic3r
+diff --git a/src/slic3r/plugin/pluginTypes/script/ScriptPluginCapabilityTrampoline.hpp b/src/slic3r/plugin/pluginTypes/script/ScriptPluginCapabilityTrampoline.hpp
+index dc90001c..4b10adc0 100644
+--- a/src/slic3r/plugin/pluginTypes/script/ScriptPluginCapabilityTrampoline.hpp
++++ b/src/slic3r/plugin/pluginTypes/script/ScriptPluginCapabilityTrampoline.hpp
+@@ -12,6 +12,16 @@ class PyScriptPluginCapabilityTrampoline : public PyPluginCommonTrampoline<Scrip
+ public:
+     using PyPluginCommonTrampoline<ScriptPluginCapability>::PyPluginCommonTrampoline;
+ 
++    bool is_slice_menu_action() const override
++    {
++        ORCA_PY_OVERRIDE_AUDITED(
++            [] {},
++            PYBIND11_OVERRIDE,
++            bool,
++            ScriptPluginCapability,
++            is_slice_menu_action);
++    }
++
+     ExecutionResult execute() override
+     {
+         ORCA_PY_OVERRIDE_AUDITED(
+diff --git a/tests/AGENTS.md b/tests/AGENTS.md
+deleted file mode 100644
+index e6f3bf86..00000000
+--- a/tests/AGENTS.md
++++ /dev/null
+@@ -1,58 +0,0 @@
+-# Test suite rules
+-
+-Rules for writing tests under `tests/`. [CATCH2.md](CATCH2.md) is the Catch2 reference. Building and running the suites is covered on the wiki, at <https://www.orcaslicer.com/wiki/developer_reference/how_to_test.html>.
+-
+-## The suites
+-
+-- `libslic3r`: the core library. Geometry, meshes, file formats, config and presets, Clipper, algorithms, data structures.
+-- `fff_print`: the FFF slicing pipeline, from a `Model` plus config through `Print` and `PrintObject` to emitted G-code.
+-- `sla_print`: SLA support-tree and pad geometry, support-point generation, raycast.
+-- `libnest2d`: 2D nesting and packing.
+-- `slic3rutils`: the Python plugin system and its slicing-pipeline bindings.
+-- `filament_group`: filament-to-extruder grouping, checked against golden files.
+-- `cli`: end-to-end runs of the built `orca-slicer` binary, Linux only. These tests carry the `RequiresApp` label, which the CI unit-test job excludes because it receives only `build/tests`; run them with `ctest --test-dir build/tests -C Release -L RequiresApp`.
+-
+-## Building and running
+-
+-Tests are off by default, so the build has to be told to include them.
+-
+-- Windows: `build_win.bat -ds --run-tests`, which builds the dependencies and the tests and runs them (`-l -x` for the clang-cl and Ninja build CI uses)
+-- macOS: `./build_release_macos.sh -s -a arm64 -T`, which builds and runs them
+-- Linux: `./build_linux.sh -t`, then `ctest --test-dir build/tests -C Release`
+-
+-Rebuild a single suite with `cmake --build build --config Release --target <suite>_tests`. Visual Studio, Xcode and the Ninja Multi-Config generator that `build_linux.sh` uses are all multi-configuration, so `ctest` needs `-C` on every platform; without it, tests registered with plain `add_test()` lose their labels and report "Not Run".
+-
+-## Where a test goes
+-
+-- Pick the suite by the production code the test exercises, not by how the test is written.
+-- A property of a class that holds with no `Print` involved belongs in `libslic3r`. Behavior that depends on print settings, or produces or consumes G-code or slicing state, belongs in `fff_print`.
+-- One file per subsystem, named `test_<subsystem>.cpp`. It owns every test for that subsystem, whether the test reads in-memory state or generated output.
+-- When you add a file, list it in that suite's `CMakeLists.txt` in the same change.
+-
+-## Use the existing helpers
+-
+-Check these before writing your own setup or output-parsing code.
+-
+-- `tests/test_utils.hpp` is shared by every suite. `load_model()` loads a mesh from `tests/data/`, and `ScopedTemporaryFile` gives a temp path that removes itself.
+-- `fff_print/test_helpers.hpp` builds and slices a `Print` and parses the emitted G-code. Read it before writing an fff_print test rather than assembling a `Print` by hand.
+-- The other suites have their own: `sla_print/sla_test_utils.hpp`, `libnest2d/libnest2d_test_utils.hpp`, `slic3rutils/plugin_test_utils.hpp`, `filament_group/fg_test_utils.hpp`. `libslic3r` has none and uses the shared header.
+-- Test data lives in `tests/data/` and is reached through the `TEST_DATA_DIR` define. Wrap it in `std::string(...)` before joining a path onto it.
+-
+-## Writing the test
+-
+-- Name the test case as a plain behavioral sentence in the present tense. No `Subsystem:` prefix.
+-- Tag it with the subsystem it covers, matching the file, in PascalCase. That tag is what people filter on, so every test needs one.
+-- Add further tags where they help: a narrower one to slice a large file (`[Rotcalip]`, `[Placer]`), a shared one for something spanning files (`[Python]`, `[H2C]`, `[Regression]`), or `[NotWorking]` / `[.]` to disable or hide a test. Say why in a comment if you disable or hide.
+-- Prefer a flat `TEST_CASE` per behavior, with `GENERATE` for parameterized cases. Reserve `SCENARIO` / `GIVEN` / `WHEN` / `THEN` for genuine shared setup that branches into a few close variations.
+-- Set the config keys your test depends on, and derive the expected values from what you set. A 20mm cube sliced at `layer_height` 2 is 10 layers, and the test should state both parts. If a number in your assertion comes from a key you never set, the test is also testing that default.
+-- Assert the defining property, not an incidental value. "Skirt present" or "at least 2 brim loops" survives a refactor; exact coordinates and byte counts do not.
+-- Name a regression test for the behavior it protects, never for an issue or PR number.
+-- When asserting on G-code, match the meaningful token such as `; skirt` rather than whole lines, whitespace or comment wording. Depend on ordering only when ordering is the contract.
+-
+-## Catch2 rules that cause real breakage
+-
+-- Never reuse a `SECTION` name inside a loop. Use `DYNAMIC_SECTION` so each iteration is unique.
+-- Never assert from a spawned thread. Catch2 assertions are not thread-safe. Collect results in the thread and assert on the main thread.
+-- Never combine conditions with `&&` or `||` inside one assertion. Split them so Catch2 can print both operands on failure.
+-- Compare floats with `WithinAbs` or `WithinRel`, never `==`. Prefer these over `Approx` in new tests.
+-- Keep tests self-contained: no shared state, green under `--order rand`.
+diff --git a/tests/CLAUDE.md b/tests/CLAUDE.md
+deleted file mode 100644
+index 43c994c2..00000000
+--- a/tests/CLAUDE.md
++++ /dev/null
+@@ -1 +0,0 @@
+-@AGENTS.md
+diff --git a/tests/libslic3r/test_3mf.cpp b/tests/libslic3r/test_3mf.cpp
+index 00721b95..dd66df35 100644
+--- a/tests/libslic3r/test_3mf.cpp
++++ b/tests/libslic3r/test_3mf.cpp
+@@ -39,6 +39,10 @@
+ #include <boost/filesystem/operations.hpp>
+ #include <boost/filesystem/file_status.hpp>   // no_perms, owner_all
+ #include <boost/nowide/fstream.hpp>
++#ifdef _WIN32
++#include <boost/nowide/filesystem.hpp>
++#include <locale>
++#endif
+ #include <boost/algorithm/string/predicate.hpp>
+ #include <algorithm>
+ #include <functional>
+@@ -182,6 +186,63 @@ SCENARIO("Export+Import geometry to/from 3mf file cycle", "[3mf]") {
+     }
+ }
+ 
++TEST_CASE("Project settings survive Unicode staging directories", "[3mf][UnicodePaths][Regression]")
++{
++#ifdef _WIN32
++    struct FilesystemLocaleGuard {
++        std::locale previous;
++        FilesystemLocaleGuard() : previous(boost::filesystem::path::imbue(std::locale()))
++        { boost::nowide::nowide_filesystem(); }
++        ~FilesystemLocaleGuard() { boost::filesystem::path::imbue(previous); }
++    } filesystem_locale;
++#endif
++    const bool unicode_source = GENERATE(false, true);
++    const bool unicode_destination = GENERATE(false, true);
++    CAPTURE(unicode_source, unicode_destination);
++    ScopedSlic3rTemporaryDir temporary_dir("orca_unicode_config");
++    const std::string unicode_name = u8"\u0394\u03bf\u03ba\u03b9\u03bc\u03ae caf\u00e9";
++
++    Model model;
++    auto *object = model.add_object();
++    object->add_volume(make_cube(10.0, 10.0, 10.0));
++    object->add_instance();
++    model.set_backup_path((temporary_dir.path() / (unicode_source ? unicode_name + "_source" : "source")).string());
++    DynamicPrintConfig source;
++    source.set_key_value("printer_model", new ConfigOptionString("Bambu Lab A1"));
++    const std::string layer_code = "; retained project settings\nG92 E0\n";
++    source.set_key_value("layer_change_gcode", new ConfigOptionString(layer_code));
++    const auto archive_path = temporary_dir.path() / "project.3mf";
++    const std::string archive_string = archive_path.string();
++    auto plate = std::make_unique<PlateData>();
++    plate->plate_index = 0;
++    StoreParams store_params;
++    store_params.path = archive_string.c_str();
++    store_params.model = &model;
++    store_params.config = &source;
++    store_params.plate_data_list.push_back(plate.get());
++    store_params.strategy = SaveStrategy::Zip64 | SaveStrategy::Silence;
++    REQUIRE(store_bbs_3mf(store_params));
++
++    Model loaded_model;
++    loaded_model.set_backup_path((temporary_dir.path() / (unicode_destination ? unicode_name + "_loaded" : "loaded")).string());
++    DynamicPrintConfig loaded_config;
++    ConfigSubstitutionContext substitutions{ForwardCompatibilitySubstitutionRule::Disable};
++    PlateDataPtrs plates;
++    std::vector<Preset *> project_presets;
++    bool is_bbl = false;
++    bool is_orca = false;
++    Semver file_version;
++    const bool loaded = load_bbs_3mf(archive_string.c_str(), &loaded_config, &substitutions, &loaded_model,
++        &plates, &project_presets, &is_bbl, &is_orca, &file_version, nullptr,
++        LoadStrategy::LoadModel | LoadStrategy::LoadConfig);
++    release_PlateData_list(plates);
++    REQUIRE(loaded);
++    REQUIRE(loaded_config.option<ConfigOptionString>("printer_model") != nullptr);
++    CHECK(loaded_config.opt_string("printer_model") == "Bambu Lab A1");
++    REQUIRE(loaded_config.option<ConfigOptionString>("layer_change_gcode") != nullptr);
++    CHECK(loaded_config.opt_string("layer_change_gcode") == layer_code);
++}
++
+ TEST_CASE("Volumetric per-extruder exclusions survive a 3MF round-trip", "[3mf][ExclusionVolume][MultiNozzle]")
+ {
+     // The importer creates a backup tree for the reloaded model. Give that
+diff --git a/tests/slic3rutils/CMakeLists.txt b/tests/slic3rutils/CMakeLists.txt
+index a05426e0..f1af4fba 100644
+--- a/tests/slic3rutils/CMakeLists.txt
++++ b/tests/slic3rutils/CMakeLists.txt
+@@ -4,6 +4,8 @@ add_executable(${_TEST_NAME}_tests
+     test_bambu_filament_ids.cpp
+     test_bed_exclusion_fields.cpp
+     test_cloud_delete_queue.cpp
++    test_platecycler_start.cpp
++    test_platecycler_plate_copy.cpp
+     test_config_value_formatter.cpp
+     test_creality_cfs_match.cpp
+     test_creality_print.cpp
+diff --git a/tests/slic3rutils/test_platecycler_plate_copy.cpp b/tests/slic3rutils/test_platecycler_plate_copy.cpp
+new file mode 100644
+index 00000000..00cf0a1c
+--- /dev/null
++++ b/tests/slic3rutils/test_platecycler_plate_copy.cpp
+@@ -0,0 +1,72 @@
++#include <catch2/catch_test_macros.hpp>
++#include "slic3r/GUI/PlateCyclerPlateCopy.hpp"
++#include "slic3r/GUI/PlateCyclerBatch.hpp"
++#include "libslic3r/TriangleMesh.hpp"
++using namespace Slic3r;
++using Slic3r::GUI::copy_plate_instances;
++
++TEST_CASE("PlateCycler duplicates only instances on the selected bed", "[platecycler]") {
++    Model model;
++    auto* object = model.add_object();
++    object->name = "Painted object";
++    auto* volume = object->add_volume(make_cube(10, 20, 30));
++    volume->config.set_key_value("extruder", new ConfigOptionInt(4));
++    volume->mmu_segmentation_facets.set_triangle_from_string(0, "4");
++    auto* modifier = object->add_volume(make_cube(2, 2, 2), ModelVolumeType::PARAMETER_MODIFIER);
++    modifier->config.set_key_value("fill_density", new ConfigOptionPercent(40));
++    object->config.set_key_value("layer_height", new ConfigOptionFloat(0.16));
++    object->add_instance()->set_offset(Vec3d(10, 20, 0));
++    object->add_instance()->set_offset(Vec3d(500, 20, 0)); // another bed
++    object->add_instance()->set_offset(Vec3d(40, 50, 0));
++    object->instances[2]->set_rotation(Vec3d(0, 0, 0.6));
++    object->instances[2]->set_scaling_factor(Vec3d(1.2, 1.2, 1.2));
++    const auto copies = copy_plate_instances(model, {{0, 0}, {0, 2}}, Vec3d(300, 0, 0));
++    REQUIRE((copies == std::set<std::pair<int, int>>{{1, 0}, {1, 1}}));
++    REQUIRE(model.objects.size() == 2);
++    auto* copy = model.objects[1];
++    REQUIRE(copy->id() != object->id());
++    REQUIRE(copy->name == object->name);
++    REQUIRE(copy->instances.size() == 2);
++    REQUIRE(copy->volumes.size() == 2);
++    REQUIRE(copy->volumes[1]->type() == ModelVolumeType::PARAMETER_MODIFIER);
++    REQUIRE(copy->volumes[0]->mmu_segmentation_facets.equals(volume->mmu_segmentation_facets));
++    copy->volumes[0]->mmu_segmentation_facets.reset();
++    REQUIRE(volume->mmu_segmentation_facets.get_triangle_as_string(0) == "4");
++    REQUIRE(copy->instances[0]->get_offset().isApprox(Vec3d(310, 20, 0)));
++    REQUIRE(copy->instances[1]->get_offset().isApprox(Vec3d(340, 50, 0)));
++    REQUIRE(copy->instances[1]->get_rotation().isApprox(object->instances[2]->get_rotation()));
++    REQUIRE(copy->instances[1]->get_scaling_factor().isApprox(object->instances[2]->get_scaling_factor()));
++    REQUIRE(copy->volumes[0]->config.opt_int("extruder") == 4);
++    REQUIRE(copy->config.opt_float("layer_height") == 0.16);
++    copy->volumes[0]->config.set_key_value("extruder", new ConfigOptionInt(2));
++    REQUIRE(volume->config.opt_int("extruder") == 4);
++    REQUIRE(object->instances.size() == 3);
++    REQUIRE(object->instances[0]->get_offset().isApprox(Vec3d(10, 20, 0)));
++}
++
++TEST_CASE("PlateCycler validates plate membership before copying", "[platecycler]") {
++    Model model;
++    model.add_object()->add_instance();
++    REQUIRE_THROWS(copy_plate_instances(model, {{0, 0}, {5, 0}}, Vec3d::Zero()));
++    REQUIRE(model.objects.size() == 1);
++    REQUIRE(copy_plate_instances(model, {}, Vec3d::Zero()).empty());
++    REQUIRE(model.objects.size() == 1);
++}
++
++TEST_CASE("PlateCycler remembers the next batch only after an accepted send", "[platecycler]") {
++    using Slic3r::GUI::next_platecycler_batch;
++    REQUIRE_FALSE(next_platecycler_batch(1, 4, 8, true, false));
++    REQUIRE_FALSE(next_platecycler_batch(1, 4, 8, false, true));
++    const auto next = next_platecycler_batch(1, 4, 8, true, true);
++    REQUIRE(next);
++    REQUIRE(next->first == 5);
++    REQUIRE(next->second == 8);
++    REQUIRE_FALSE(next_platecycler_batch(5, 8, 8, true, true));
++}
++TEST_CASE("PlateCycler includes a shorter final batch", "[platecycler]") {
++    const auto next = Slic3r::GUI::next_platecycler_batch(5, 8, 10, true, true);
++    REQUIRE(next);
++    REQUIRE(next->first == 9);
++    REQUIRE(next->second == 10);
++    REQUIRE_THROWS(Slic3r::GUI::next_platecycler_batch(0, 4, 8, true, true));
++}
+diff --git a/tests/slic3rutils/test_platecycler_start.cpp b/tests/slic3rutils/test_platecycler_start.cpp
+new file mode 100644
+index 00000000..494a81c7
+--- /dev/null
++++ b/tests/slic3rutils/test_platecycler_start.cpp
+@@ -0,0 +1,91 @@
++#include <catch2/catch_test_macros.hpp>
++#include "slic3r/GUI/Jobs/PlateCyclerStartGuard.hpp"
++#include "test_utils.hpp"
++#include "slic3r/GUI/Jobs/PrintJob.hpp"
++#include <exception>
++#include <memory>
++#include <stdexcept>
++#include <string>
++using Slic3r::GUI::PlateCyclerStartGuard;
++
++TEST_CASE("PlateCycler unconfirmed start survives object destruction", "[platecycler]") {
++    ScopedTemporaryDir storage("platecycler-start");
++    { PlateCyclerStartGuard guard(storage.path(),"A1-test"); guard.attempting_start(); }
++    const auto snapshot=PlateCyclerStartGuard::unknown_snapshot(storage.path(),"A1-test");
++    REQUIRE_FALSE(snapshot.empty());
++    REQUIRE_THROWS(PlateCyclerStartGuard(storage.path(),"A1-test"));
++    REQUIRE_THROWS(PlateCyclerStartGuard(storage.path(),"A1-test",snapshot,false));
++    REQUIRE_THROWS(PlateCyclerStartGuard(storage.path(),"A1-test","stale",true));
++    { PlateCyclerStartGuard guard(storage.path(),"A1-test",snapshot,true); guard.attempting_start(); guard.confirmed_start(); }
++    REQUIRE(PlateCyclerStartGuard::unknown_snapshot(storage.path(),"A1-test").empty());
++    boost::nowide::ifstream input((storage.path()/"native-deliveries"/(PlateCyclerStartGuard::target_key("A1-test")+".json")).string());
++    nlohmann::json history; input >> history;
++    REQUIRE(history["attempts"].size()==2);
++    REQUIRE(history["attempts"][0]["state"]=="RESOLVED");
++    REQUIRE(history["attempts"][1]["state"]=="STARTED");
++}
++TEST_CASE("PlateCycler printer lock excludes overlapping starts", "[platecycler]") {
++    ScopedTemporaryDir storage("platecycler-lock");
++    PlateCyclerStartGuard first(storage.path(),"A1-test");
++    REQUIRE_THROWS(PlateCyclerStartGuard(storage.path(),"A1-test"));
++    REQUIRE_NOTHROW(PlateCyclerStartGuard(storage.path(),"mini-test"));
++}
++TEST_CASE("PlateCycler cancellation before start does not block another batch", "[platecycler]") {
++    ScopedTemporaryDir storage("platecycler-cancel");
++    { PlateCyclerStartGuard guard(storage.path(),"A1-test"); }
++    REQUIRE(PlateCyclerStartGuard::unknown_snapshot(storage.path(),"A1-test").empty());
++    REQUIRE_NOTHROW(PlateCyclerStartGuard(storage.path(),"A1-test"));
++}
++
++TEST_CASE("PlateCycler explicit print checks live readiness without a checkbox", "[platecycler]") {
++    REQUIRE(PlateCyclerStartGuard::printer_ready_for_new_start("FINISH",true,true,100));
++    REQUIRE(PlateCyclerStartGuard::printer_ready_for_new_start("IDLE",true,true,0));
++    REQUIRE(PlateCyclerStartGuard::printer_ready_for_new_start("FAILED",true,true,14999));
++    REQUIRE_FALSE(PlateCyclerStartGuard::printer_ready_for_new_start("FINISH",false,true,100));
++    REQUIRE_FALSE(PlateCyclerStartGuard::printer_ready_for_new_start("FINISH",true,false,100));
++    REQUIRE_FALSE(PlateCyclerStartGuard::printer_ready_for_new_start("FINISH",true,true,15000));
++    REQUIRE_FALSE(PlateCyclerStartGuard::printer_ready_for_new_start("FINISH",true,true,-1));
++    REQUIRE_FALSE(PlateCyclerStartGuard::printer_ready_for_new_start("RUNNING",true,true,100));
++    REQUIRE_FALSE(PlateCyclerStartGuard::printer_ready_for_new_start("PAUSE",true,true,100));
++}
++TEST_CASE("PlateCycler recovery accepts only known stopped printer states", "[platecycler]") {
++    for (const auto* state : {"IDLE","FINISH","FAILED"})
++        REQUIRE(PlateCyclerStartGuard::printer_stopped(state));
++    for (const auto* state : {"","RUNNING","PAUSE","PREPARE","SLICING","UNKNOWN"})
++        REQUIRE_FALSE(PlateCyclerStartGuard::printer_stopped(state));
++}
++
++namespace Slic3r { namespace GUI {
++struct PrintJobTestAccess {
++    static std::unique_ptr<PrintJob> completed(bool accepted, bool platecycler = true) {
++        std::unique_ptr<PrintJob> job(new PrintJob("synthetic-test", nullptr));
++        job->job_data.single_start_attempt = platecycler;
++        job->m_lifecycle_success = accepted;
++        return job;
++    }
++};
++} }
++
++TEST_CASE("PlateCycler accepted send invokes completion exactly once", "[platecycler]") {
++    auto job = Slic3r::GUI::PrintJobTestAccess::completed(true);
++    int completions = 0;
++    job->on_success([&] { ++completions; });
++    std::exception_ptr error;
++    job->finalize(false, error);
++    REQUIRE(completions == 1);
++    job->finalize(false, error);
++    REQUIRE(completions == 1);
++}
++TEST_CASE("PlateCycler unsuccessful sends do not dismiss the dialog", "[platecycler]") {
++    bool accepted = true, cancelled = false, native = true;
++    std::exception_ptr error;
++    SECTION("Cancelled send") { cancelled = true; }
++    SECTION("Failed send") { accepted = false; }
++    SECTION("Exception during send") { error = std::make_exception_ptr(std::runtime_error("synthetic transport error")); }
++    SECTION("Normal Orca print keeps its existing event navigation") { native = false; }
++    auto job = Slic3r::GUI::PrintJobTestAccess::completed(accepted, native);
++    int completions = 0;
++    job->on_success([&] { ++completions; });
++    job->finalize(cancelled, error);
++    REQUIRE(completions == 0);
++}

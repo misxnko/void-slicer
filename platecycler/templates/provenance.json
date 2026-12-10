@@ -1,0 +1,20 @@
+{
+  "source": "Chitu templates supplied by Nikitas on 2026-11-13",
+  "permission": "Testing and evaluation only; public distribution terms pending",
+  "models": [
+    {
+      "model": "Bambu Lab A1",
+      "filename": "A1.gcode",
+      "original_sha256": "09f51f6a8735dce20bf3b51d81acc11ea24a5e56d60d76a1e7392d0bc348ee93",
+      "embedded_sha256": "4ef728153f68b6448fe33fcfbd30434623b1704c5254ae5e2718f6c3bdcc56f7",
+      "normalization": "UTF-8 without BOM; CRLF/CR converted to LF. Commands and comments preserved."
+    },
+    {
+      "model": "Bambu Lab A1 mini",
+      "filename": "A1mini.gcode",
+      "original_sha256": "da33581c8a3e125c1614d298f0a8077a684008a18038b927d588924d95d83b14",
+      "embedded_sha256": "7ef9ac7bec39b37ea9b11ff3a8021478fdcda9b8c2f46524de7e8f4b6e77db48",
+      "normalization": "UTF-8 without BOM; CRLF/CR converted to LF. Commands and comments preserved."
+    }
+  ]
+}

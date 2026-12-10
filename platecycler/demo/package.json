@@ -1,0 +1,11 @@
+{
+  "name": "platecycler-demo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "npx --yes hyperframes@0.8.216 check",
+    "render": "npx --yes hyperframes@0.8.216 render",
+    "publish": "npx --yes hyperframes@0.8.216 publish",
+    "preview": "npx --yes hyperframes@0.8.216 preview"
+  }
+}

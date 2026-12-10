@@ -1,0 +1,25 @@
+{
+  "package_version": "0.13.1-review.1",
+  "native_code_unchanged": true,
+  "core_sha256": "8c7b92b9c7385bc63d55213ad5c3998f3e6a2e92c59ef8d735596861f575cb06",
+  "plugin_sha256": "f509a9c21939cfb8ace33a182cc9296c987c0f1c0f3f3556d748fa1b4c927eab",
+  "templates_sha256": "fa3f4b3aa60da598142ec248c9bc03551b938ae204f77ee985050eb141afdd1c",
+  "saved_user_profile_copied": false,
+  "public_release_approved": false,
+  "templates": [
+    {
+      "model": "Bambu Lab A1",
+      "filename": "A1.gcode",
+      "original_sha256": "09f51f6a8735dce20bf3b51d81acc11ea24a5e56d60d76a1e7392d0bc348ee93",
+      "embedded_sha256": "4ef728153f68b6448fe33fcfbd30434623b1704c5254ae5e2718f6c3bdcc56f7",
+      "normalization": "UTF-8 without BOM; CRLF/CR converted to LF. Commands and comments preserved."
+    },
+    {
+      "model": "Bambu Lab A1 mini",
+      "filename": "A1mini.gcode",
+      "original_sha256": "da33581c8a3e125c1614d298f0a8077a684008a18038b927d588924d95d83b14",
+      "embedded_sha256": "7ef9ac7bec39b37ea9b11ff3a8021478fdcda9b8c2f46524de7e8f4b6e77db48",
+      "normalization": "UTF-8 without BOM; CRLF/CR converted to LF. Commands and comments preserved."
+    }
+  ]
+}
