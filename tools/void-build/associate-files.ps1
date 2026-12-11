@@ -47,7 +47,7 @@ foreach ($ext in $Extensions) {
     if (Test-Path -LiteralPath $source) {
         New-Item -ItemType Directory -Force -Path $iconDir | Out-Null
         Copy-Item -LiteralPath $source -Destination $iconDir -Force
-        $icon = '"' + (Join-Path $iconDir "VoidSlicer_file_$name.ico") + '"'
+        $icon = (Join-Path $iconDir "VoidSlicer_file_$name.ico") + ',0'
     }
 
     New-Item -Path (Join-Path $classes "$progId\shell\open\command") -Force | Out-Null
@@ -77,6 +77,9 @@ if ($Undo -and (Test-Path -LiteralPath $iconDir)) { Remove-Item -LiteralPath $ic
 # Tell Explorer the file types and icons changed.
 Add-Type -Namespace VoidSlicer -Name Shell -MemberDefinition '[DllImport("shell32.dll")] public static extern void SHChangeNotify(int eventId, uint flags, IntPtr item1, IntPtr item2);'
 [VoidSlicer.Shell]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero)
+# Explorer keeps drawn icons in a cache; ask it to rebuild so files stop showing the previous icon.
+$refresh = Join-Path $env:WINDIR 'System32\ie4uinit.exe'
+if (Test-Path -LiteralPath $refresh) { Start-Process -FilePath $refresh -ArgumentList '-show' -Wait -WindowStyle Hidden }
 
 foreach ($ext in $Extensions) {
     $key    = Join-Path $classes $ext

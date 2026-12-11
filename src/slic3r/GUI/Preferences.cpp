@@ -1125,6 +1125,7 @@ wxBoxSizer *PreferencesDialog::create_item_checkbox(wxString title, wxString too
              bool pbool = app_config->get("associate_3mf") == "true" ? true : false;
              if (pbool) {
                  wxGetApp().associate_files(L"3mf", true);
+                 wxGetApp().confirm_default_app({L"3mf"});
              } else {
                  wxGetApp().disassociate_files(L"3mf");
              }
@@ -1143,6 +1144,7 @@ wxBoxSizer *PreferencesDialog::create_item_checkbox(wxString title, wxString too
             bool pbool = app_config->get("associate_stl") == "true" ? true : false;
             if (pbool) {
                 wxGetApp().associate_files(L"stl", true);
+                 wxGetApp().confirm_default_app({L"stl"});
             } else {
                 wxGetApp().disassociate_files(L"stl");
             }

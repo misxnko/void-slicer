@@ -5,6 +5,10 @@
 #include "OrcaCloudServiceAgent.hpp"
 #include "libslic3r/Technologies.hpp"
 #include "libslic3r/Platform.hpp"
+#ifdef _WIN32
+#include <windows.h>
+#include <shlwapi.h>
+#endif
 #include "GUI_App.hpp"
 #include "VoidTheme.hpp"
 #include "VoidBrand.hpp"
@@ -10336,6 +10340,57 @@ void GUI_App::ask_file_association()
     associate_files(L"3mf", !already);
     associate_files(L"stl", !already);
     app_config->save();
+    if (!already)
+        confirm_default_app({L"3mf", L"stl"});
+#endif // WIN32
+}
+
+#ifdef WIN32
+#pragma comment(lib, "shlwapi.lib")
+
+// What Windows will really use for the extension: {file type id, application name}.
+static std::pair<std::wstring, std::wstring> windows_default_for(const std::wstring& extend)
+{
+    const std::wstring ext = L"." + extend;
+    wchar_t buffer[1024];
+    std::pair<std::wstring, std::wstring> result;
+    DWORD size = 1024;
+    if (::AssocQueryStringW(0, ASSOCSTR_PROGID, ext.c_str(), nullptr, buffer, &size) == S_OK)
+        result.first = buffer;
+    size = 1024;
+    if (::AssocQueryStringW(0, ASSOCSTR_FRIENDLYAPPNAME, ext.c_str(), nullptr, buffer, &size) == S_OK)
+        result.second = buffer;
+    return result;
+}
+#endif // WIN32
+
+// Windows 10 and 11 take the default app for a file type only from their own chooser. When another program
+// already owns the type, registering ours is not enough, so say so and show the way instead of failing silently.
+void GUI_App::confirm_default_app(const std::vector<std::wstring>& extends)
+{
+#ifdef WIN32
+    if (is_running_in_msix() || !mainframe)
+        return;
+    wxString others;
+    for (const std::wstring& extend : extends) {
+        const auto current = windows_default_for(extend);
+        if (current.first.empty() || current.first == void_prog_id(extend))
+            continue;
+        wxString type(extend);
+        type.MakeUpper();
+        others += "\n    " + wxString::Format(_L("%s files: %s"), type,
+                                              current.second.empty() ? wxString(current.first) : wxString(current.second));
+    }
+    if (others.empty())
+        return;
+    MessageDialog dlg(mainframe,
+        _L("Windows still opens these files with another program:") + others + "\n\n" +
+        _L("Windows only changes this from its own chooser. Right-click one of these files, choose Open with > Choose another app, "
+           "pick Void Slicer and click Always.") + "\n\n" +
+        _L("Open the Windows Default apps settings now?"),
+        _L("Void Slicer"), wxYES_NO | wxICON_INFORMATION);
+    if (dlg.ShowModal() == wxID_YES)
+        wxLaunchDefaultBrowser("ms-settings:defaultapps");
 #endif // WIN32
 }
 

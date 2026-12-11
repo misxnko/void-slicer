@@ -89,7 +89,28 @@ function New-IconBitmap([int] $size, [string] $label) {
 }
 
 function Write-Ico([string] $path, [Drawing.Bitmap[]] $bitmaps) {
-    $pngs = foreach ($b in $bitmaps) { $ms = New-Object IO.MemoryStream; $b.Save($ms, [Drawing.Imaging.ImageFormat]::Png); ,$ms.ToArray() }
+    # 256 px is stored as PNG; smaller sizes as classic 32-bit bitmaps, which every part of Windows reads.
+    $pngs = foreach ($b in $bitmaps) {
+        $ms = New-Object IO.MemoryStream
+        if ($b.Width -ge 256) { $b.Save($ms, [Drawing.Imaging.ImageFormat]::Png) }
+        else {
+            $s = $b.Width
+            $rect = New-Object Drawing.Rectangle 0, 0, $s, $s
+            $data = $b.LockBits($rect, [Drawing.Imaging.ImageLockMode]::ReadOnly, [Drawing.Imaging.PixelFormat]::Format32bppArgb)
+            $pixels = New-Object byte[] ($s * $s * 4)
+            for ($row = 0; $row -lt $s; $row++) {   # icon bitmaps are stored bottom row first
+                [Runtime.InteropServices.Marshal]::Copy([IntPtr]($data.Scan0.ToInt64() + ($s - 1 - $row) * $data.Stride), $pixels, $row * $s * 4, $s * 4)
+            }
+            $b.UnlockBits($data)
+            $maskRow = [int]([Math]::Ceiling($s / 32.0) * 4)
+            $w2 = New-Object IO.BinaryWriter $ms
+            $w2.Write([uint32]40); $w2.Write([int32]$s); $w2.Write([int32]($s * 2)); $w2.Write([uint16]1); $w2.Write([uint16]32)
+            $w2.Write([uint32]0); $w2.Write([uint32]($pixels.Length + $maskRow * $s)); $w2.Write([int32]0); $w2.Write([int32]0); $w2.Write([uint32]0); $w2.Write([uint32]0)
+            $w2.Write($pixels); $w2.Write((New-Object byte[] ($maskRow * $s)))
+            $w2.Flush()
+        }
+        ,$ms.ToArray()
+    }
     $out = New-Object IO.MemoryStream; $bw = New-Object IO.BinaryWriter $out
     $bw.Write([uint16]0); $bw.Write([uint16]1); $bw.Write([uint16]$bitmaps.Count)
     $offset = 6 + 16 * $bitmaps.Count
