@@ -554,6 +554,8 @@ void PrintHostSendDialog::init()
     content_sizer->Add(checkbox_sizer);
     content_sizer->AddSpacer(VERT_SPACING);
 
+    add_extra_content();
+
     if (size_t extension_start = recent_path.find_last_of('.'); extension_start != std::string::npos)
         m_valid_suffix = recent_path.substr(extension_start);
     // .gcode suffix control
@@ -568,7 +570,7 @@ void PrintHostSendDialog::init()
 
     auto* btn_ok = add_button(wxID_OK, true, _L("Upload"));
     btn_ok->Bind(wxEVT_BUTTON, [this, validate_path](wxCommandEvent&) {
-        if (validate_path(txt_filename->GetValue())) {
+        if (validate_path(txt_filename->GetValue()) && confirm_action(PrintHostPostUploadAction::None)) {
             post_upload_action = PrintHostPostUploadAction::None;
             EndDialog(wxID_OK);
         }
@@ -588,7 +590,7 @@ void PrintHostSendDialog::init()
     if (post_actions.has(PrintHostPostUploadAction::StartPrint)) {
         auto* btn_print = add_button(wxID_YES, false, _L("Upload and Print"));
         btn_print->Bind(wxEVT_BUTTON, [this, validate_path](wxCommandEvent&) {
-            if (validate_path(txt_filename->GetValue())) {
+            if (validate_path(txt_filename->GetValue()) && confirm_action(PrintHostPostUploadAction::StartPrint)) {
                 post_upload_action = PrintHostPostUploadAction::StartPrint;
                 EndDialog(wxID_OK);
             }
@@ -2152,5 +2154,640 @@ std::map<std::string, std::string> CrealityPrintHostSendDialog::extendedInfo() c
 
     return info;
 }
+
+// ---------------------------------------------------------------------------------------------------------
+// Snapmaker U1 dialog
+// ---------------------------------------------------------------------------------------------------------
+
+namespace {
+
+// Colours for the painted U1 widgets; chosen per paint so a theme switch shows up on the next repaint.
+struct U1Palette
+{
+    wxColour text, subtext, fill, fill_hover, border, accent, warning, error;
+
+    static U1Palette current()
+    {
+        U1Palette p;
+        if (wxGetApp().dark_mode()) {
+            p.text       = wxColour("#EFEFF0");
+            p.subtext    = wxColour("#A5A8AB");
+            p.fill       = wxColour("#3B3B41");
+            p.fill_hover = wxColour("#46464D");
+            p.border     = wxColour("#5A5A62");
+            p.warning    = wxColour("#F2B14B");
+            p.error      = wxColour("#FF7A70");
+        } else {
+            p.text       = wxColour("#323A3D");
+            p.subtext    = wxColour("#6B7276");
+            p.fill       = wxColour("#F4F5F6");
+            p.fill_hover = wxColour("#E9F6EE");
+            p.border     = wxColour("#CFD3D6");
+            p.warning    = wxColour("#B96F00");
+            p.error      = wxColour("#D01B1B");
+        }
+        p.accent = wxColour("#00AE42");
+        return p;
+    }
+};
+
+wxColour u1_to_wx_colour(const std::string& color, const wxColour& fallback)
+{
+    int r, g, b;
+    if (SnapmakerU1::parse_rgb(color, r, g, b))
+        return wxColour(r, g, b);
+    return fallback;
+}
+
+wxString u1_material_text(const SnapmakerU1::Toolhead& t)
+{
+    wxString text = t.type.empty() ? _L("Unknown material") : from_u8(t.type);
+    if (!t.sub_type.empty())
+        text += " " + from_u8(t.sub_type);
+    return text;
+}
+
+wxString u1_fit_text(wxGraphicsContext& gc, const wxString& text, double max_width)
+{
+    double w = 0, h = 0;
+    gc.GetTextExtent(text, &w, &h);
+    if (w <= max_width)
+        return text;
+    wxString cut = text;
+    while (!cut.empty()) {
+        cut.RemoveLast();
+        gc.GetTextExtent(cut + wxString::FromUTF8("\xE2\x80\xA6"), &w, &h);
+        if (w <= max_width)
+            return cut + wxString::FromUTF8("\xE2\x80\xA6");
+    }
+    return wxString::FromUTF8("\xE2\x80\xA6");
+}
+
+void u1_draw_dot(wxGraphicsContext& gc, const U1Palette& pal, double cx, double cy, double radius, const wxColour* color)
+{
+    if (color != nullptr) {
+        gc.SetBrush(wxBrush(*color));
+        gc.SetPen(wxPen(pal.border, 1));
+        gc.DrawEllipse(cx - radius, cy - radius, radius * 2, radius * 2);
+    } else {
+        gc.SetBrush(*wxTRANSPARENT_BRUSH);
+        gc.SetPen(wxPen(pal.subtext, 1, wxPENSTYLE_SHORT_DASH));
+        gc.DrawEllipse(cx - radius, cy - radius, radius * 2, radius * 2);
+    }
+}
+
+// A filled circle showing a filament colour.
+class U1Swatch : public wxPanel
+{
+public:
+    U1Swatch(wxWindow* parent, const wxColour& color)
+        : wxPanel(parent, wxID_ANY), m_color(color)
+    {
+        SetDoubleBuffered(true);
+        const wxSize size(FromDIP(22), FromDIP(22));
+        SetMinSize(size);
+        SetMaxSize(size);
+        Bind(wxEVT_PAINT, [this](wxPaintEvent&) {
+            wxPaintDC dc(this);
+            std::unique_ptr<wxGraphicsContext> gc(wxGraphicsContext::Create(dc));
+            if (!gc)
+                return;
+            const U1Palette pal = U1Palette::current();
+            gc->SetPen(*wxTRANSPARENT_PEN);
+            gc->SetBrush(wxBrush(GetParent()->GetBackgroundColour()));
+            gc->DrawRectangle(0, 0, GetSize().x, GetSize().y);
+            const double r = std::min(GetSize().x, GetSize().y) / 2.0 - 1.5;
+            u1_draw_dot(*gc, pal, GetSize().x / 2.0, GetSize().y / 2.0, r, &m_color);
+        });
+    }
+
+private:
+    wxColour m_color;
+};
+
+} // namespace
+
+// One toolhead as a clickable card: colour dot, "Toolhead N", what is loaded (or "Empty").
+class U1ToolheadChip : public wxPanel
+{
+public:
+    U1ToolheadChip(wxWindow* parent, int width_dip)
+        : wxPanel(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL | wxFULL_REPAINT_ON_RESIZE)
+    {
+        SetDoubleBuffered(true);
+        const wxSize size(FromDIP(width_dip), FromDIP(46));
+        SetMinSize(size);
+        SetSize(size);
+        SetCursor(wxCursor(wxCURSOR_HAND));
+        Bind(wxEVT_PAINT, &U1ToolheadChip::on_paint, this);
+        Bind(wxEVT_ENTER_WINDOW, [this](wxMouseEvent& e) { m_hover = true; Refresh(); e.Skip(); });
+        Bind(wxEVT_LEAVE_WINDOW, [this](wxMouseEvent& e) { m_hover = false; Refresh(); e.Skip(); });
+        Bind(wxEVT_SET_FOCUS, [this](wxFocusEvent& e) { Refresh(); e.Skip(); });
+        Bind(wxEVT_KILL_FOCUS, [this](wxFocusEvent& e) { Refresh(); e.Skip(); });
+        Bind(wxEVT_LEFT_UP, [this](wxMouseEvent&) { activate(); });
+        Bind(wxEVT_CHAR, [this](wxKeyEvent& e) {
+            if (e.GetKeyCode() == WXK_SPACE || e.GetKeyCode() == WXK_RETURN || e.GetKeyCode() == WXK_NUMPAD_ENTER)
+                activate();
+            else
+                e.Skip();
+        });
+    }
+
+    bool AcceptsFocus() const override { return true; }
+
+    // `toolhead` is null when the printer could not be read; `printer_known` tells that apart from an empty one.
+    void set_content(int toolhead_index, const SnapmakerU1::Toolhead* toolhead, bool printer_known, bool chevron, bool selected)
+    {
+        m_index         = toolhead_index;
+        m_known         = printer_known;
+        m_chevron       = chevron;
+        m_selected      = selected;
+        m_loaded        = printer_known && toolhead != nullptr && toolhead->loaded;
+        m_color         = m_loaded ? u1_to_wx_colour(toolhead->color, wxColour("#B0B0B0")) : wxColour();
+        m_has_color     = m_loaded;
+        m_line2         = !printer_known ? _L("Not read from printer")
+                          : m_loaded     ? u1_material_text(*toolhead) + (toolhead->vendor.empty() ? wxString() : wxString::FromUTF8(" \xC2\xB7 ") + from_u8(toolhead->vendor))
+                                         : _L("Empty");
+        Refresh();
+    }
+
+    void set_on_click(std::function<void()> fn) { m_on_click = std::move(fn); }
+
+private:
+    void activate()
+    {
+        if (m_on_click)
+            m_on_click();
+    }
+
+    void on_paint(wxPaintEvent&)
+    {
+        wxPaintDC dc(this);
+        std::unique_ptr<wxGraphicsContext> gc(wxGraphicsContext::Create(dc));
+        if (!gc)
+            return;
+        const U1Palette pal = U1Palette::current();
+        const double    w   = GetSize().x;
+        const double    h   = GetSize().y;
+
+        gc->SetPen(*wxTRANSPARENT_PEN);
+        gc->SetBrush(wxBrush(GetParent()->GetBackgroundColour()));
+        gc->DrawRectangle(0, 0, w, h);
+
+        const bool focus = HasFocus();
+        gc->SetBrush(wxBrush(m_hover ? pal.fill_hover : pal.fill));
+        gc->SetPen(wxPen((m_selected || m_hover || focus) ? pal.accent : pal.border, (m_selected || focus) ? FromDIP(2) : FromDIP(1)));
+        gc->DrawRoundedRectangle(1, 1, w - 2, h - 2, FromDIP(6));
+
+        const double pad = FromDIP(10);
+        const double r   = FromDIP(9);
+        u1_draw_dot(*gc, pal, pad + r, h / 2, r, m_has_color ? &m_color : nullptr);
+
+        const double text_x   = pad + r * 2 + FromDIP(10);
+        const double right    = w - pad - (m_chevron ? FromDIP(14) : 0);
+        const double max_text = right - text_x;
+
+        gc->SetFont(::Label::Head_12, pal.text);
+        double tw = 0, th = 0;
+        const wxString line1 = u1_fit_text(*gc, wxString::Format(_L("Toolhead %d"), m_index + 1), max_text);
+        gc->GetTextExtent(line1, &tw, &th);
+        const double y1 = h / 2 - th - FromDIP(1);
+        gc->DrawText(line1, text_x, y1);
+
+        gc->SetFont(::Label::Body_11, m_loaded ? pal.subtext : (m_known ? pal.warning : pal.subtext));
+        const wxString line2 = u1_fit_text(*gc, m_line2, max_text);
+        gc->DrawText(line2, text_x, h / 2 + FromDIP(1));
+
+        if (m_chevron) {
+            const double cx = w - pad - FromDIP(5);
+            const double cy = h / 2;
+            gc->SetPen(wxPen(pal.subtext, FromDIP(2)));
+            wxGraphicsPath path = gc->CreatePath();
+            path.MoveToPoint(cx - FromDIP(4), cy - FromDIP(2));
+            path.AddLineToPoint(cx, cy + FromDIP(2));
+            path.AddLineToPoint(cx + FromDIP(4), cy - FromDIP(2));
+            gc->StrokePath(path);
+        }
+    }
+
+    int                   m_index{0};
+    bool                  m_known{false};
+    bool                  m_loaded{false};
+    bool                  m_has_color{false};
+    bool                  m_chevron{true};
+    bool                  m_selected{false};
+    bool                  m_hover{false};
+    wxColour              m_color;
+    wxString              m_line2;
+    std::function<void()> m_on_click;
+};
+
+namespace {
+
+// Lists the four toolheads; the user clicks the one that should print the filament.
+class U1ToolheadPickerDialog : public DPIDialog
+{
+public:
+    U1ToolheadPickerDialog(wxWindow*                                         parent,
+                           int                                               filament_number,
+                           const wxString&                                   filament_text,
+                           const wxColour&                                   filament_color,
+                           const std::vector<SnapmakerU1::Toolhead>&          toolheads,
+                           int                                               current)
+        : DPIDialog(parent, wxID_ANY, wxString::Format(_L("Choose a toolhead for Filament %d"), filament_number), wxDefaultPosition, wxDefaultSize,
+                    wxCAPTION | wxCLOSE_BOX)
+    {
+        SetFont(wxGetApp().normal_font());
+        SetBackgroundColour(wxGetApp().dark_mode() ? wxColour("#2D2D31") : *wxWHITE);
+
+        auto* root = new wxBoxSizer(wxVERTICAL);
+
+        auto* head = new wxBoxSizer(wxHORIZONTAL);
+        head->Add(new U1Swatch(this, filament_color), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
+        auto* head_text = new wxStaticText(this, wxID_ANY, wxString::Format(_L("Filament %d"), filament_number) + "  " + filament_text);
+        head_text->SetFont(::Label::Head_13);
+        head->Add(head_text, 0, wxALIGN_CENTER_VERTICAL);
+        root->Add(head, 0, wxLEFT | wxRIGHT | wxTOP, FromDIP(16));
+
+        auto* hint = new wxStaticText(this, wxID_ANY, _L("Pick the toolhead that should print this filament."));
+        hint->SetFont(::Label::Body_12);
+        root->Add(hint, 0, wxLEFT | wxRIGHT | wxTOP | wxBOTTOM, FromDIP(16));
+
+        const bool known = !toolheads.empty();
+        for (int i = 0; i < SnapmakerU1::kToolheadCount; ++i) {
+            const SnapmakerU1::Toolhead* t = nullptr;
+            for (const auto& candidate : toolheads)
+                if (candidate.index == i)
+                    t = &candidate;
+            auto* chip = new U1ToolheadChip(this, 300);
+            chip->set_content(i, t, known, false, i == current);
+            chip->set_on_click([this, i]() {
+                m_selected = i;
+                EndModal(wxID_OK);
+            });
+            root->Add(chip, 0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(16));
+        }
+
+        auto* buttons = new wxBoxSizer(wxHORIZONTAL);
+        buttons->AddStretchSpacer();
+        auto* cancel = new Button(this, _L("Cancel"), "", 0, 0, wxID_CANCEL);
+        cancel->SetStyle(ButtonStyle::Regular, ButtonType::Choice);
+        cancel->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { EndModal(wxID_CANCEL); });
+        buttons->Add(cancel, 0, wxALL, FromDIP(12));
+        root->Add(buttons, 0, wxEXPAND);
+
+        SetSizer(root);
+        wxGetApp().UpdateDlgDarkUI(this);
+        Layout();
+        Fit();
+        CenterOnParent();
+    }
+
+    int selected() const { return m_selected; }
+
+protected:
+    void on_dpi_changed(const wxRect& suggested_rect) override
+    {
+        Fit();
+        Refresh();
+        if (!suggested_rect.IsEmpty())
+            SetSize(suggested_rect.GetSize());
+    }
+
+private:
+    int m_selected{-1};
+};
+
+} // namespace
+
+SnapmakerPrintHostSendDialog::SnapmakerPrintHostSendDialog(const fs::path&                           path,
+                                                           PrintHostPostUploadActions                post_actions,
+                                                           const wxArrayString&                      groups,
+                                                           const wxArrayString&                      storage_paths,
+                                                           const wxArrayString&                      storage_names,
+                                                           bool                                      switch_to_device_tab,
+                                                           const SnapmakerU1::Connection&            connection,
+                                                           const std::vector<FilamentInfo>&          project_filaments,
+                                                           std::vector<SnapmakerU1::Toolhead>        toolheads,
+                                                           const SnapmakerU1::Prefs&                 prefs,
+                                                           std::string                               read_error)
+    : PrintHostSendDialog(path, post_actions, groups, storage_paths, storage_names, switch_to_device_tab)
+    , m_connection(connection)
+    , m_project_filaments(project_filaments)
+    , m_toolheads(std::move(toolheads))
+    , m_prefs(prefs)
+    , m_read_error(std::move(read_error))
+{
+    SetTitle(_L("Send to Snapmaker U1"));
+}
+
+void SnapmakerPrintHostSendDialog::init()
+{
+    PrintHostSendDialog::init();
+    m_layout_ready = true;
+    // The warnings and the status line may have changed the height needed.
+    Layout();
+    Fit();
+}
+
+const SnapmakerU1::Toolhead* SnapmakerPrintHostSendDialog::toolhead_at(int index) const
+{
+    for (const auto& t : m_toolheads)
+        if (t.index == index)
+            return &t;
+    return nullptr;
+}
+
+std::vector<std::pair<int, int>> SnapmakerPrintHostSendDialog::mapping() const
+{
+    std::vector<std::pair<int, int>> out;
+    for (const Row& row : m_rows)
+        out.emplace_back(row.use.index, row.toolhead);
+    return out;
+}
+
+wxString SnapmakerPrintHostSendDialog::describe_filament(const Row& row) const
+{
+    return wxString::Format(_L("Filament %d"), row.use.index + 1) + "  " + from_u8(row.use.type);
+}
+
+void SnapmakerPrintHostSendDialog::add_extra_content()
+{
+    SetMinSize(wxSize(FromDIP(620), -1));
+
+    const AppConfig* app_config = wxGetApp().app_config;
+    auto stored_flag = [&](const char* key, bool fallback) {
+        const std::string v = app_config->get("recent", key);
+        return v.empty() ? fallback : v == "1";
+    };
+    m_bed_level      = stored_flag(CONFIG_KEY_BED_LEVEL, true);
+    m_flow_calibrate = stored_flag(CONFIG_KEY_FLOW, false);
+    m_time_lapse     = stored_flag(CONFIG_KEY_TIMELAPSE, false);
+    if (m_prefs.has_values) {
+        // What the printer has switched on right now wins over the last choice made here.
+        m_bed_level      = m_prefs.bed_level;
+        m_flow_calibrate = m_prefs.flow_calibrate;
+        m_time_lapse     = m_prefs.time_lapse;
+    }
+
+    const wxColour text_color = StateColor::darkModeColorFor(wxColour("#323A3D"));
+
+    // --- header: title + Refresh
+    auto* header = new wxBoxSizer(wxHORIZONTAL);
+    auto* title  = new wxStaticText(this, wxID_ANY, _L("Filament mapping"));
+    title->SetFont(::Label::Head_13);
+    title->SetForegroundColour(text_color);
+    header->Add(title, 1, wxALIGN_CENTER_VERTICAL);
+    m_refresh_button = new ::Button(this, _L("Refresh"));
+    m_refresh_button->SetStyle(ButtonStyle::Regular, ButtonType::Window);
+    m_refresh_button->SetToolTip(_L("Read what is loaded on the printer again and choose the toolheads again."));
+    m_refresh_button->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { refresh_from_printer(); });
+    header->Add(m_refresh_button, 0, wxALIGN_CENTER_VERTICAL);
+    content_sizer->Add(header, 0, wxEXPAND | wxBOTTOM, FromDIP(4));
+
+    m_status_text = new wxStaticText(this, wxID_ANY, wxEmptyString);
+    m_status_text->SetFont(::Label::Body_12);
+    content_sizer->Add(m_status_text, 0, wxEXPAND | wxBOTTOM, FromDIP(8));
+
+    m_rows_sizer = new wxBoxSizer(wxVERTICAL);
+    content_sizer->Add(m_rows_sizer, 0, wxEXPAND);
+
+    m_upload_note = new wxStaticText(this, wxID_ANY, _L("The mapping and options below only apply when you choose Upload and Print."));
+    m_upload_note->SetFont(::Label::Body_11);
+    m_upload_note->SetForegroundColour(U1Palette::current().subtext);
+    content_sizer->Add(m_upload_note, 0, wxTOP | wxBOTTOM, FromDIP(6));
+
+    // --- options
+    auto* options_title = new wxStaticText(this, wxID_ANY, _L("Print options"));
+    options_title->SetFont(::Label::Head_13);
+    options_title->SetForegroundColour(text_color);
+    content_sizer->Add(options_title, 0, wxTOP | wxBOTTOM, FromDIP(4));
+
+    auto add_option = [&](const wxString& label, bool value, bool* target, ::CheckBox** out) {
+        auto* row      = new wxBoxSizer(wxHORIZONTAL);
+        auto* checkbox = new ::CheckBox(this);
+        checkbox->SetValue(value);
+        checkbox->Bind(wxEVT_TOGGLEBUTTON, [target](wxCommandEvent& e) {
+            auto* source = dynamic_cast<::CheckBox*>(e.GetEventObject());
+            if (source != nullptr)
+                source->SetValue(e.IsChecked());
+            *target = e.IsChecked();
+            e.Skip();
+        });
+        row->Add(checkbox, 0, wxALL | wxALIGN_CENTER, FromDIP(2));
+        auto* text = new wxStaticText(this, wxID_ANY, label);
+        text->SetFont(::Label::Body_13);
+        text->SetForegroundColour(text_color);
+        row->Add(text, 0, wxALL | wxALIGN_CENTER, FromDIP(2));
+        content_sizer->Add(row);
+        *out = checkbox;
+    };
+    add_option(_L("Bed leveling"), m_bed_level, &m_bed_level, &m_checkbox_bed_level);
+    add_option(_L("Flow calibration"), m_flow_calibrate, &m_flow_calibrate, &m_checkbox_flow);
+    add_option(_L("Timelapse"), m_time_lapse, &m_time_lapse, &m_checkbox_timelapse);
+    content_sizer->AddSpacer(VERT_SPACING);
+
+    rebuild_rows();
+    assign_automatically();
+    refresh_rows();
+}
+
+void SnapmakerPrintHostSendDialog::rebuild_rows()
+{
+    m_rows_sizer->Clear(true);
+    m_rows.clear();
+
+    if (m_project_filaments.empty()) {
+        auto* none = new wxStaticText(this, wxID_ANY, _L("No filaments were found for this plate, so the printer's own mapping is used."));
+        none->SetFont(::Label::Body_12);
+        none->SetForegroundColour(U1Palette::current().subtext);
+        m_rows_sizer->Add(none, 0, wxBOTTOM, FromDIP(4));
+        return;
+    }
+
+    m_rows.reserve(m_project_filaments.size());
+    for (const FilamentInfo& f : m_project_filaments) {
+        Row row;
+        row.use.index = f.id;
+        row.use.type  = f.type.empty() ? f.get_display_filament_type() : f.type;
+        row.use.color = f.color;
+        row.toolhead  = SnapmakerU1::clamp_toolhead(f.id);
+
+        auto* block = new wxBoxSizer(wxVERTICAL);
+        auto* line  = new wxBoxSizer(wxHORIZONTAL);
+
+        row.swatch = new U1Swatch(this, u1_to_wx_colour(f.color, wxColour("#FFFFFF")));
+        line->Add(row.swatch, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
+
+        row.title = new wxStaticText(this, wxID_ANY, describe_filament(row), wxDefaultPosition, wxSize(FromDIP(150), -1), wxST_ELLIPSIZE_END);
+        row.title->SetFont(::Label::Body_13);
+        row.title->SetForegroundColour(StateColor::darkModeColorFor(wxColour("#323A3D")));
+        line->Add(row.title, 0, wxALIGN_CENTER_VERTICAL);
+
+        auto* arrow = new wxStaticText(this, wxID_ANY, wxString::FromUTF8("\xE2\x86\x92"));
+        arrow->SetFont(::Label::Head_14);
+        arrow->SetForegroundColour(U1Palette::current().subtext);
+        line->Add(arrow, 0, wxALIGN_CENTER_VERTICAL | wxLEFT | wxRIGHT, FromDIP(8));
+
+        const size_t index = m_rows.size();
+        row.chip           = new U1ToolheadChip(this, 230);
+        row.chip->set_on_click([this, index]() { choose_toolhead(index); });
+        line->Add(row.chip, 0, wxALIGN_CENTER_VERTICAL);
+        block->Add(line, 0, wxEXPAND);
+
+        row.warning = new wxStaticText(this, wxID_ANY, wxEmptyString);
+        row.warning->SetFont(::Label::Body_11);
+        row.warning->Hide();
+        block->Add(row.warning, 0, wxLEFT | wxTOP, FromDIP(30));
+
+        m_rows_sizer->Add(block, 0, wxEXPAND | wxBOTTOM, FromDIP(8));
+        m_rows.push_back(row);
+    }
+}
+
+void SnapmakerPrintHostSendDialog::assign_automatically()
+{
+    std::vector<SnapmakerU1::FilamentUse> uses;
+    for (const Row& row : m_rows)
+        uses.push_back(row.use);
+    const auto chosen = SnapmakerU1::auto_assign(uses, m_toolheads);
+    for (size_t i = 0; i < m_rows.size() && i < chosen.size(); ++i)
+        m_rows[i].toolhead = chosen[i].second;
+}
+
+std::vector<wxString> SnapmakerPrintHostSendDialog::warnings_for(size_t row_index) const
+{
+    std::vector<wxString> out;
+    if (m_toolheads.empty() || row_index >= m_rows.size())
+        return out; // nothing known about the printer, nothing to compare with
+
+    const Row&                   row = m_rows[row_index];
+    const SnapmakerU1::Toolhead* t   = toolhead_at(row.toolhead);
+    if (t == nullptr || !t->loaded) {
+        out.push_back(wxString::Format(_L("Toolhead %d has no filament loaded."), row.toolhead + 1));
+    } else if (!SnapmakerU1::materials_match(row.use.type, t->type.empty() ? t->sub_type : t->type + " " + t->sub_type)) {
+        out.push_back(wxString::Format(_L("This filament is %s, but Toolhead %d holds %s."), from_u8(row.use.type), row.toolhead + 1, u1_material_text(*t)));
+    }
+
+    wxString others;
+    for (size_t i = 0; i < m_rows.size(); ++i) {
+        if (i != row_index && m_rows[i].toolhead == row.toolhead) {
+            if (!others.empty())
+                others += ", ";
+            others += wxString::Format(_L("Filament %d"), m_rows[i].use.index + 1);
+        }
+    }
+    if (!others.empty())
+        out.push_back(wxString::Format(_L("Toolhead %d is also used by %s."), row.toolhead + 1, others));
+    return out;
+}
+
+void SnapmakerPrintHostSendDialog::refresh_rows()
+{
+    const bool known = !m_toolheads.empty();
+    for (size_t i = 0; i < m_rows.size(); ++i) {
+        Row& row = m_rows[i];
+        row.chip->set_content(row.toolhead, toolhead_at(row.toolhead), known, true, false);
+
+        const auto warnings = warnings_for(i);
+        wxString   text;
+        for (const wxString& w : warnings)
+            text += (text.empty() ? wxString() : wxString("\n")) + wxString::FromUTF8("\xE2\x9A\xA0 ") + w;
+        row.warning->SetForegroundColour(U1Palette::current().warning);
+        row.warning->SetLabel(text);
+        if (!text.empty())
+            row.warning->Wrap(FromDIP(420));
+        row.warning->Show(!text.empty());
+    }
+
+    if (!known)
+        m_status_text->SetLabel(_L("Could not read the toolheads from the printer. Mapping uses the slicer's order."));
+    else
+        m_status_text->SetLabel(_L("Showing what is loaded on the printer right now."));
+    m_status_text->SetForegroundColour(known ? U1Palette::current().subtext : U1Palette::current().warning);
+
+    if (m_layout_ready) {
+        Layout();
+        Fit();
+    }
+}
+
+void SnapmakerPrintHostSendDialog::refresh_from_printer()
+{
+    std::vector<SnapmakerU1::Toolhead> toolheads;
+    SnapmakerU1::Prefs                 prefs;
+    std::string                        error;
+    {
+        wxBusyCursor wait;
+        SnapmakerU1::fetch_toolheads(m_connection, toolheads, prefs, error);
+    }
+    m_toolheads  = std::move(toolheads);
+    m_prefs      = prefs;
+    m_read_error = error;
+    assign_automatically();
+    refresh_rows();
+}
+
+void SnapmakerPrintHostSendDialog::choose_toolhead(size_t row_index)
+{
+    if (row_index >= m_rows.size())
+        return;
+    const Row& row = m_rows[row_index];
+    U1ToolheadPickerDialog dlg(this, row.use.index + 1, from_u8(row.use.type), u1_to_wx_colour(row.use.color, wxColour("#FFFFFF")), m_toolheads,
+                               row.toolhead);
+    if (dlg.ShowModal() == wxID_OK && dlg.selected() >= 0) {
+        m_rows[row_index].toolhead = dlg.selected();
+        refresh_rows();
+    }
+}
+
+bool SnapmakerPrintHostSendDialog::confirm_action(PrintHostPostUploadAction action)
+{
+    if (action != PrintHostPostUploadAction::StartPrint || m_toolheads.empty())
+        return true;
+
+    wxString problems;
+    for (size_t i = 0; i < m_rows.size(); ++i) {
+        const auto warnings = warnings_for(i);
+        if (warnings.empty())
+            continue;
+        problems += wxString::FromUTF8("\xE2\x80\xA2 ") + describe_filament(m_rows[i]) + ": ";
+        for (size_t k = 0; k < warnings.size(); ++k)
+            problems += (k ? wxString(" ") : wxString()) + warnings[k];
+        problems += "\n";
+    }
+    if (problems.empty())
+        return true;
+
+    MessageDialog dlg(this, _L("The filament mapping does not match what is loaded on the printer:") + "\n\n" + problems + "\n" + _L("Start the print anyway?"),
+                      _L("Check the filament mapping"), wxYES_NO | wxNO_DEFAULT | wxICON_WARNING);
+    // The dialog class does not honour wxNO_DEFAULT on its own; put the focus on "No".
+    if (wxWindow* no = dlg.FindWindow(wxID_NO))
+        no->SetFocus();
+    return dlg.ShowModal() == wxID_YES;
+}
+
+void SnapmakerPrintHostSendDialog::EndModal(int ret)
+{
+    if (ret == wxID_OK) {
+        AppConfig* app_config = wxGetApp().app_config;
+        app_config->set("recent", CONFIG_KEY_BED_LEVEL, m_bed_level ? "1" : "0");
+        app_config->set("recent", CONFIG_KEY_FLOW, m_flow_calibrate ? "1" : "0");
+        app_config->set("recent", CONFIG_KEY_TIMELAPSE, m_time_lapse ? "1" : "0");
+    }
+    PrintHostSendDialog::EndModal(ret);
+}
+
+std::map<std::string, std::string> SnapmakerPrintHostSendDialog::extendedInfo() const
+{
+    return {
+        {"u1_start", "1"},
+        {"u1_map_table", SnapmakerU1::build_map_table(mapping())},
+        {"u1_bed_level", m_bed_level ? "1" : "0"},
+        {"u1_flow_calibrate", m_flow_calibrate ? "1" : "0"},
+        {"u1_time_lapse", m_time_lapse ? "1" : "0"},
+    };
+}
+
 
 }}

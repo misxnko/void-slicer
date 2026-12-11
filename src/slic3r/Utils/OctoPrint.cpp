@@ -31,6 +31,7 @@
 #include "slic3r/GUI/GUI_App.hpp"
 #include "slic3r/GUI/format.hpp"
 #include "Http.hpp"
+#include "SnapmakerU1.hpp"
 #include "libslic3r/AppConfig.hpp"
 #include "Bonjour.hpp"
 #include "slic3r/GUI/BonjourDialog.hpp"
@@ -356,6 +357,8 @@ bool OctoPrint::upload_inner_with_resolved_ip(PrintHostUpload upload_data, Progr
 
     info_fn(L"resolve", boost::nowide::widen(url));
 
+    const bool u1_start = SnapmakerU1::wants_mapped_start(upload_data);
+    std::string u1_stored_path;
     const std::string plateindex = upload_data.extended("plateindex");
     BOOST_LOG_TRIVIAL(info) << boost::format("%1%: Uploading file %2% at %3%, filename: %4%, path: %5%, print: %6%, plateindex: %7%")
         % name
@@ -374,7 +377,9 @@ bool OctoPrint::upload_inner_with_resolved_ip(PrintHostUpload upload_data, Progr
     // https://www.rfc-editor.org/rfc/rfc7230#section-5.4
     http.header("Host", Http::get_host_header_value(m_host));
     set_auth(http);
-    http.form_add("print", upload_data.post_action == PrintHostPostUploadAction::StartPrint ? "true" : "false")
+    //Void: a Snapmaker U1 print with a toolhead mapping is uploaded without `print` and started over
+    //      WebSocket JSON-RPC afterwards (SnapmakerU1::start_after_upload), so the mapping is not lost.
+    http.form_add("print", (upload_data.post_action == PrintHostPostUploadAction::StartPrint && !u1_start) ? "true" : "false")
         .form_add("path", upload_parent_path.string());     // XXX: slashes on windows ???
     //ORCA: gcode inside a .gcode.3mf is index-coded (Metadata/plate_<N>.gcode), so the upload names the
     //      plate via a 1-based `plateindex` (see Plater::send_gcode_legacy); servers that don't use it
@@ -385,6 +390,8 @@ bool OctoPrint::upload_inner_with_resolved_ip(PrintHostUpload upload_data, Progr
   
         .on_complete([&](std::string body, unsigned status) {
             BOOST_LOG_TRIVIAL(debug) << boost::format("%1%: File uploaded: HTTP %2%: %3%") % name % status % body;
+            if (u1_start)
+                u1_stored_path = SnapmakerU1::stored_path_from_upload_reply(body);
         })
         .on_error([&](std::string body, std::string error, unsigned status) {
             BOOST_LOG_TRIVIAL(error) << boost::format("%1%: Error uploading file to %2%: %3%, HTTP %4%, body: `%5%`") % name % url % error % status % body;
@@ -402,6 +409,13 @@ bool OctoPrint::upload_inner_with_resolved_ip(PrintHostUpload upload_data, Progr
         .ssl_revoke_best_effort(m_ssl_revoke_best_effort)
         .perform_sync();
 
+    if (result && u1_start) {
+        std::string u1_error;
+        if (!SnapmakerU1::start_after_upload(SnapmakerU1::Connection{m_host, m_apikey, m_cafile, m_ssl_revoke_best_effort}, upload_data, u1_stored_path, u1_error)) {
+            error_fn(GUI::from_u8(u1_error));
+            return false;
+        }
+    }
     return result;
 }
 #endif //WIN32
@@ -447,6 +461,8 @@ bool OctoPrint::upload_inner_with_host(PrintHostUpload upload_data, ProgressFn p
     }
 #endif // _WIN32
 
+    const bool u1_start = SnapmakerU1::wants_mapped_start(upload_data);
+    std::string u1_stored_path;
     const std::string plateindex = upload_data.extended("plateindex");
     BOOST_LOG_TRIVIAL(info) << boost::format("%1%: Uploading file %2% at %3%, filename: %4%, path: %5%, print: %6%, plateindex: %7%")
         % name
@@ -468,7 +484,9 @@ bool OctoPrint::upload_inner_with_host(PrintHostUpload upload_data, ProgressFn p
     http.header("Host", Http::get_host_header_value(m_host));
 #endif // _WIN32
     set_auth(http);
-    http.form_add("print", upload_data.post_action == PrintHostPostUploadAction::StartPrint ? "true" : "false")
+    //Void: a Snapmaker U1 print with a toolhead mapping is uploaded without `print` and started over
+    //      WebSocket JSON-RPC afterwards (SnapmakerU1::start_after_upload), so the mapping is not lost.
+    http.form_add("print", (upload_data.post_action == PrintHostPostUploadAction::StartPrint && !u1_start) ? "true" : "false")
         .form_add("path", upload_parent_path.string());     // XXX: slashes on windows ???
     //ORCA: gcode inside a .gcode.3mf is index-coded (Metadata/plate_<N>.gcode), so the upload names the
     //      plate via a 1-based `plateindex` (see Plater::send_gcode_legacy); servers that don't use it
@@ -478,6 +496,8 @@ bool OctoPrint::upload_inner_with_host(PrintHostUpload upload_data, ProgressFn p
     http.form_add_file("file", upload_data.source_path.string(), upload_filename.string())
         .on_complete([&](std::string body, unsigned status) {
             BOOST_LOG_TRIVIAL(debug) << boost::format("%1%: File uploaded: HTTP %2%: %3%") % name % status % body;
+            if (u1_start)
+                u1_stored_path = SnapmakerU1::stored_path_from_upload_reply(body);
         })
         .on_error([&](std::string body, std::string error, unsigned status) {
             BOOST_LOG_TRIVIAL(error) << boost::format("%1%: Error uploading file: %2%, HTTP %3%, body: `%4%`") % name % error % status % body;
@@ -497,6 +517,13 @@ bool OctoPrint::upload_inner_with_host(PrintHostUpload upload_data, ProgressFn p
 #endif
         .perform_sync();
 
+    if (res && u1_start) {
+        std::string u1_error;
+        if (!SnapmakerU1::start_after_upload(SnapmakerU1::Connection{m_host, m_apikey, m_cafile, m_ssl_revoke_best_effort}, upload_data, u1_stored_path, u1_error)) {
+            error_fn(GUI::from_u8(u1_error));
+            return false;
+        }
+    }
     return res;
 }
 

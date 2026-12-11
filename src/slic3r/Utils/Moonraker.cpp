@@ -14,8 +14,10 @@
 #include "PrintHost.hpp"
 #include "libslic3r/PrintConfig.hpp"
 #include "slic3r/GUI/I18N.hpp"
+#include "slic3r/GUI/GUI.hpp"
 #include "slic3r/GUI/format.hpp"
 #include "Http.hpp"
+#include "SnapmakerU1.hpp"
 
 namespace pt = boost::property_tree;
 
@@ -238,6 +240,10 @@ bool Moonraker::upload(PrintHostUpload upload_data, ProgressFn progress_fn, Erro
     const std::string root = upload_data.storage.empty() ? std::string("gcodes") : upload_data.storage;
 
     const bool want_start = upload_data.post_action == PrintHostPostUploadAction::StartPrint;
+    //Void: a Snapmaker U1 print with a toolhead mapping is uploaded with print=false and then started over
+    //      WebSocket JSON-RPC (server.files.start_local_print), the only way to pass the mapping. Moonraker
+    //      must not start (or queue) it by itself, and there is no fallback to a start without the mapping.
+    const bool u1_start = SnapmakerU1::wants_mapped_start(upload_data);
 
     std::string url = make_url("server/files/upload");
     bool result = true;
@@ -263,7 +269,7 @@ bool Moonraker::upload(PrintHostUpload upload_data, ProgressFn progress_fn, Erro
     http.form_add("root", root);
     if (!plateindex.empty())
         http.form_add("plateindex", plateindex);
-    http.form_add("print", want_start ? "true" : "false");
+    http.form_add("print", (want_start && !u1_start) ? "true" : "false");
     http.form_add_file("file", upload_data.source_path.string(), upload_filename.string())
         .on_complete([&](std::string body, unsigned status) {
             BOOST_LOG_TRIVIAL(debug) << boost::format("%1%: upload HTTP %2%: %3%") % name % status % body;
@@ -320,6 +326,16 @@ bool Moonraker::upload(PrintHostUpload upload_data, ProgressFn progress_fn, Erro
 
     if (!result)
         return false;
+
+    if (u1_start) {
+        std::string u1_error;
+        const SnapmakerU1::Connection connection{m_host, m_apikey, m_cafile, m_ssl_revoke_best_effort};
+        if (!SnapmakerU1::start_after_upload(connection, upload_data, uploaded_path, u1_error)) {
+            error_fn(GUI::from_u8(u1_error));
+            return false;
+        }
+        return true;
+    }
 
     // Fallback only when Moonraker neither started nor queued the print. If the
     // printer cannot start it, the error from this request is what the user sees.

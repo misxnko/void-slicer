@@ -17,6 +17,7 @@
 #include "MsgDialog.hpp"
 #include "../Utils/PrintHost.hpp"
 #include "../Utils/Flashforge.hpp"
+#include "../Utils/SnapmakerU1.hpp"
 #include "libslic3r/PrintConfig.hpp"
 #include "libslic3r/ProjectTask.hpp"
 class wxButton;
@@ -28,6 +29,7 @@ class wxFlexGridSizer;
 class wxStaticText;
 class wxWrapSizer;
 class CheckBox;
+class Button;
 
 namespace Slic3r { namespace GUI { class BitmapComboBox; } }
 
@@ -51,6 +53,12 @@ public:
     virtual std::map<std::string, std::string> extendedInfo() const { return {}; }
 
 protected:
+    // Hooks for dialogs that add controls above the buttons or want a say before the dialog closes.
+    // init() calls add_extra_content() once, after the file name field and before the buttons are created,
+    // and confirm_action() when the user pressed "Upload" or "Upload and Print" (false keeps the dialog open).
+    virtual void add_extra_content() {}
+    virtual bool confirm_action(PrintHostPostUploadAction /*action*/) { return true; }
+
     wxTextCtrl *txt_filename;
     wxComboBox *combo_groups;
     wxComboBox* combo_storage;
@@ -281,6 +289,79 @@ private:
     const char* CONFIG_KEY_LEVELING  = "flashforge_leveling_before_print";
     const char* CONFIG_KEY_TIMELAPSE = "flashforge_timelapse_video";
     const char* CONFIG_KEY_IFS       = "flashforge_use_material_station";
+};
+
+class U1ToolheadChip;
+
+// Print dialog for a Snapmaker U1: besides the file name it shows which U1 toolhead prints each filament of
+// the plate (with what is really loaded there) and the pre-print options, and returns the choice through
+// extendedInfo() for OctoPrint::upload / Moonraker::upload to pass on to the printer.
+class SnapmakerPrintHostSendDialog : public PrintHostSendDialog
+{
+public:
+    SnapmakerPrintHostSendDialog(const boost::filesystem::path&                path,
+                                 PrintHostPostUploadActions                    post_actions,
+                                 const wxArrayString&                          groups,
+                                 const wxArrayString&                          storage_paths,
+                                 const wxArrayString&                          storage_names,
+                                 bool                                          switch_to_device_tab,
+                                 const Slic3r::SnapmakerU1::Connection&        connection,
+                                 const std::vector<FilamentInfo>&              project_filaments,
+                                 std::vector<Slic3r::SnapmakerU1::Toolhead>    toolheads,
+                                 const Slic3r::SnapmakerU1::Prefs&             prefs,
+                                 std::string                                   read_error);
+
+    virtual void init() override;
+    virtual void EndModal(int ret) override;
+    virtual std::map<std::string, std::string> extendedInfo() const override;
+
+protected:
+    void add_extra_content() override;
+    bool confirm_action(PrintHostPostUploadAction action) override;
+
+private:
+    struct Row {
+        Slic3r::SnapmakerU1::FilamentUse use;
+        int               toolhead{0};
+        wxWindow*         swatch{nullptr};
+        wxStaticText*     title{nullptr};
+        U1ToolheadChip*   chip{nullptr};
+        wxStaticText*     warning{nullptr};
+    };
+
+    void                 rebuild_rows();
+    void                 assign_automatically();
+    void                 refresh_rows();
+    void                 refresh_from_printer();
+    void                 choose_toolhead(size_t row_index);
+    std::vector<wxString> warnings_for(size_t row_index) const;
+    wxString             describe_filament(const Row& row) const;
+    const Slic3r::SnapmakerU1::Toolhead* toolhead_at(int index) const;
+    std::vector<std::pair<int, int>> mapping() const;
+    void                 apply_prefs_to_checkboxes();
+
+    Slic3r::SnapmakerU1::Connection            m_connection;
+    std::vector<FilamentInfo>                  m_project_filaments;
+    std::vector<Slic3r::SnapmakerU1::Toolhead> m_toolheads;
+    Slic3r::SnapmakerU1::Prefs                 m_prefs;
+    std::string                                m_read_error;
+    std::vector<Row>                           m_rows;
+
+    wxBoxSizer*    m_rows_sizer{nullptr};
+    wxStaticText*  m_status_text{nullptr};
+    wxStaticText*  m_upload_note{nullptr};
+    ::Button*      m_refresh_button{nullptr};
+    ::CheckBox*    m_checkbox_bed_level{nullptr};
+    ::CheckBox*    m_checkbox_flow{nullptr};
+    ::CheckBox*    m_checkbox_timelapse{nullptr};
+    bool           m_bed_level{true};
+    bool           m_flow_calibrate{false};
+    bool           m_time_lapse{false};
+    bool           m_layout_ready{false};
+
+    static constexpr const char* CONFIG_KEY_BED_LEVEL = "u1_bed_level";
+    static constexpr const char* CONFIG_KEY_FLOW      = "u1_flow_calibrate";
+    static constexpr const char* CONFIG_KEY_TIMELAPSE = "u1_time_lapse";
 };
 
 wxDECLARE_EVENT(EVT_PRINTHOST_PROGRESS, PrintHostQueueDialog::Event);

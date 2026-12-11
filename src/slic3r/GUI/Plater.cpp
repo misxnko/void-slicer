@@ -21190,39 +21190,15 @@ void Plater::send_gcode_legacy(int plate_idx, Export3mfProgressFn proFn)
         const bool flashforge_local_api = host_type == htFlashforge && ff_serial_opt != nullptr && !ff_serial_opt->value.empty() &&
                                           ff_code_opt != nullptr && !ff_code_opt->value.empty();
 
-        std::unique_ptr<PrintHostSendDialog> pDlg;
-        if (host_type == htElegooLink) {
-            pDlg = std::make_unique<ElegooPrintHostSendDialog>(default_output_file, upload_job.printhost->get_post_upload_actions(), groups,
-                                                               storage_paths, storage_names,
-                                                               config->get_bool("open_device_tab_post_upload"));
-        } else if (host_type == htCrealityPrint) {
-            pDlg = std::make_unique<CrealityPrintHostSendDialog>(default_output_file, upload_job.printhost->get_post_upload_actions(), groups,
-                                                                 storage_paths, storage_names,
-                                                                 config->get_bool("open_device_tab_post_upload"),
-                                                                 upload_job.printhost.get());
-        } else if (flashforge_local_api) {
-            auto* flashforge_host = dynamic_cast<Flashforge*>(upload_job.printhost.get());
-            if (flashforge_host == nullptr) {
-                show_error(this, _L("Flashforge host is not available."), false);
-                return;
-            }
-
-            std::vector<FlashforgeMaterialSlot> slots;
-            bool                                supports_material_station = false;
-            {
-                wxBusyCursor wait;
-                wxString     msg;
-                if (!flashforge_host->fetch_material_slots(slots, &supports_material_station, msg)) {
-                    show_error(this, msg.empty() ? _L("Unable to log in to the Flashforge printer.") : msg, false);
-                    return;
-                }
-            }
-
+        // The filaments the plate uses, with their material and colour, for the dialogs that map them to
+        // printer slots (Flashforge, Snapmaker U1). With `fall_back_to_used_extruders` a plate that has not
+        // been sliced yet still yields its filaments, read from the objects on the plate.
+        auto collect_project_filaments = [&](bool fall_back_to_used_extruders) {
             std::vector<FilamentInfo> project_filaments;
-            PlateDataPtrs               plate_data_list;
-            DynamicPrintConfig          cfg                 = wxGetApp().preset_bundle->full_config();
-            const auto*                 filament_color      = dynamic_cast<const ConfigOptionStrings*>(cfg.option("filament_colour"));
-            const auto*                 filament_id_opt     = dynamic_cast<const ConfigOptionStrings*>(cfg.option("filament_ids"));
+            PlateDataPtrs             plate_data_list;
+            DynamicPrintConfig        cfg             = wxGetApp().preset_bundle->full_config();
+            const auto*               filament_color  = dynamic_cast<const ConfigOptionStrings*>(cfg.option("filament_colour"));
+            const auto*               filament_id_opt = dynamic_cast<const ConfigOptionStrings*>(cfg.option("filament_ids"));
             auto enrich_project_filaments = [&](std::vector<FilamentInfo>& filaments) {
                 for (auto& filament : filaments) {
                     if (filament.id < 0)
@@ -21259,9 +21235,65 @@ void Plater::send_gcode_legacy(int plate_idx, Export3mfProgressFn proFn)
                     project_filaments = plate->get_slice_filaments_info();
             }
 
+            if (project_filaments.empty() && fall_back_to_used_extruders) {
+                std::vector<int> used;
+                if (PartPlate* plate = get_partplate_list().get_plate(resolved_plate_idx); plate != nullptr)
+                    used = plate->get_extruders(true);
+                std::sort(used.begin(), used.end());
+                used.erase(std::unique(used.begin(), used.end()), used.end());
+                const size_t known = filament_color ? filament_color->values.size() : 0;
+                for (int extruder : used) {
+                    if (extruder < 1 || static_cast<size_t>(extruder) > known)
+                        continue;
+                    FilamentInfo info;
+                    info.id = extruder - 1;
+                    project_filaments.push_back(info);
+                }
+                if (project_filaments.empty() && known > 0) {
+                    FilamentInfo info;
+                    info.id = 0;
+                    project_filaments.push_back(info);
+                }
+            }
+
             if (!project_filaments.empty())
                 enrich_project_filaments(project_filaments);
             release_PlateData_list(plate_data_list);
+            return project_filaments;
+        };
+
+        // Void: a Snapmaker U1 behind an OctoPrint or Moonraker host entry gets the toolhead mapping dialog.
+        const bool snapmaker_u1_host = SnapmakerU1::is_snapmaker_u1_host(*physical_printer_config);
+
+        std::unique_ptr<PrintHostSendDialog> pDlg;
+        if (host_type == htElegooLink) {
+            pDlg = std::make_unique<ElegooPrintHostSendDialog>(default_output_file, upload_job.printhost->get_post_upload_actions(), groups,
+                                                               storage_paths, storage_names,
+                                                               config->get_bool("open_device_tab_post_upload"));
+        } else if (host_type == htCrealityPrint) {
+            pDlg = std::make_unique<CrealityPrintHostSendDialog>(default_output_file, upload_job.printhost->get_post_upload_actions(), groups,
+                                                                 storage_paths, storage_names,
+                                                                 config->get_bool("open_device_tab_post_upload"),
+                                                                 upload_job.printhost.get());
+        } else if (flashforge_local_api) {
+            auto* flashforge_host = dynamic_cast<Flashforge*>(upload_job.printhost.get());
+            if (flashforge_host == nullptr) {
+                show_error(this, _L("Flashforge host is not available."), false);
+                return;
+            }
+
+            std::vector<FlashforgeMaterialSlot> slots;
+            bool                                supports_material_station = false;
+            {
+                wxBusyCursor wait;
+                wxString     msg;
+                if (!flashforge_host->fetch_material_slots(slots, &supports_material_station, msg)) {
+                    show_error(this, msg.empty() ? _L("Unable to log in to the Flashforge printer.") : msg, false);
+                    return;
+                }
+            }
+
+            const std::vector<FilamentInfo> project_filaments = collect_project_filaments(false);
 
             pDlg = std::make_unique<FlashforgePrintHostSendDialog>(default_output_file, upload_job.printhost->get_post_upload_actions(), groups,
                                                                    storage_paths, storage_names,
@@ -21270,6 +21302,22 @@ void Plater::send_gcode_legacy(int plate_idx, Export3mfProgressFn proFn)
                                                                    supports_material_station,
                                                                    std::move(slots),
                                                                    project_filaments);
+        } else if (snapmaker_u1_host && upload_job.printhost->get_post_upload_actions().has(PrintHostPostUploadAction::StartPrint)) {
+            // Reading the toolheads must never block the dialog: when the printer does not answer, the dialog opens
+            // with the slicer's own order and says so.
+            std::vector<SnapmakerU1::Toolhead> toolheads;
+            SnapmakerU1::Prefs                 prefs;
+            std::string                        read_error;
+            const SnapmakerU1::Connection      connection = SnapmakerU1::connection_from_config(*physical_printer_config);
+            {
+                wxBusyCursor wait;
+                SnapmakerU1::fetch_toolheads(connection, toolheads, prefs, read_error);
+            }
+            pDlg = std::make_unique<SnapmakerPrintHostSendDialog>(default_output_file, upload_job.printhost->get_post_upload_actions(), groups,
+                                                                  storage_paths, storage_names,
+                                                                  config->get_bool("open_device_tab_post_upload"),
+                                                                  connection, collect_project_filaments(true), std::move(toolheads), prefs,
+                                                                  std::move(read_error));
         } else {
             pDlg = std::make_unique<PrintHostSendDialog>(default_output_file, upload_job.printhost->get_post_upload_actions(), groups,
                                                          storage_paths, storage_names, config->get_bool("open_device_tab_post_upload"));
