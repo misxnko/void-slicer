@@ -335,11 +335,14 @@ internal static class Program {
                 try { isFile = a.Length > 0 && File.Exists(a); } catch (Exception) { }
                 final.Add(isFile ? Path.GetFullPath(a) : a);
             }
-            Process.Start(new ProcessStartInfo {
+            ProcessStartInfo start = new ProcessStartInfo {
                 FileName = app, Arguments = LauncherLogic.JoinArguments(final),
                 WorkingDirectory = Path.GetDirectoryName(app),
                 UseShellExecute = false, CreateNoWindow = true
-            });
+            };
+            // The slicer registers file types to this launcher, not to its own executable.
+            start.EnvironmentVariables["VOID_SLICER_LAUNCHER"] = System.Reflection.Assembly.GetExecutingAssembly().Location;
+            Process.Start(start);
             return 0;
         } catch (Exception error) {
             MessageBox.Show("Void Slicer could not open: " + error.Message,

@@ -1124,7 +1124,7 @@ wxBoxSizer *PreferencesDialog::create_item_checkbox(wxString title, wxString too
         if (param == "associate_3mf") {
              bool pbool = app_config->get("associate_3mf") == "true" ? true : false;
              if (pbool) {
-                 wxGetApp().associate_files(L"3mf");
+                 wxGetApp().associate_files(L"3mf", true);
              } else {
                  wxGetApp().disassociate_files(L"3mf");
              }
@@ -1133,7 +1133,7 @@ wxBoxSizer *PreferencesDialog::create_item_checkbox(wxString title, wxString too
         if (param == "associate_drc") {
             bool pbool = app_config->get("associate_drc") == "true" ? true : false;
             if (pbool) {
-                wxGetApp().associate_files(L"drc");
+                wxGetApp().associate_files(L"drc", true);
             } else {
                 wxGetApp().disassociate_files(L"drc");
             }
@@ -1142,7 +1142,7 @@ wxBoxSizer *PreferencesDialog::create_item_checkbox(wxString title, wxString too
         if (param == "associate_stl") {
             bool pbool = app_config->get("associate_stl") == "true" ? true : false;
             if (pbool) {
-                wxGetApp().associate_files(L"stl");
+                wxGetApp().associate_files(L"stl", true);
             } else {
                 wxGetApp().disassociate_files(L"stl");
             }
@@ -1151,7 +1151,7 @@ wxBoxSizer *PreferencesDialog::create_item_checkbox(wxString title, wxString too
         if (param == "associate_step") {
             bool pbool = app_config->get("associate_step") == "true" ? true : false;
             if (pbool) {
-                wxGetApp().associate_files(L"step");
+                wxGetApp().associate_files(L"step", true);
             } else {
                 wxGetApp().disassociate_files(L"step");
             }

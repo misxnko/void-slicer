@@ -423,27 +423,19 @@ std::string VersionInfo::convert_short_version(std::string full_version)
 }
 
 #ifdef _WIN32
+// One file type per extension ("VoidSlicer.3MF.1"), so each can show its own document icon.
+static std::wstring void_prog_id(std::wstring extend)
+{
+    for (auto& c : extend)
+        c = towupper(c);
+    return L"VoidSlicer." + extend + L".1";
+}
+
 bool is_associate_files(std::wstring extend)
 {
-    wchar_t app_path[MAX_PATH];
-    ::GetModuleFileNameW(nullptr, app_path, sizeof(app_path));
-
-    std::wstring prog_id             = L" Orca.Slicer.1";
-    std::wstring reg_base            = L"Software\\Classes";
-    std::wstring reg_extension       = reg_base + L"\\." + extend;
-
-    wchar_t szValueCurrent[1000];
-    DWORD   dwType;
-    DWORD   dwSize = sizeof(szValueCurrent);
-
-    int iRC = ::RegGetValueW(HKEY_CURRENT_USER, reg_extension.c_str(), nullptr, RRF_RT_ANY, &dwType, szValueCurrent, &dwSize);
-
-    bool bDidntExist = iRC == ERROR_FILE_NOT_FOUND;
-
-    if (!bDidntExist && ::wcscmp(szValueCurrent, prog_id.c_str()) == 0)
-        return true;
-
-    return false;
+    wxLogNull quiet;
+    wxRegKey key(wxRegKey::HKCU, L"Software\\Classes\\." + extend);
+    return key.Exists() && key.QueryDefaultValue() == wxString(void_prog_id(extend));
 }
 #endif
 
@@ -1235,6 +1227,11 @@ void GUI_App::post_init()
     }
     if (m_startup_cloud_report)
         std::exchange(m_startup_cloud_report, nullptr)();
+
+#ifdef _WIN32
+    if (is_editor() && !is_running_in_msix() && app_config && app_config->get("associate_prompt_done") != "true")
+        CallAfter([this] { ask_file_association(); });
+#endif // _WIN32
 
     BOOST_LOG_TRIVIAL(info) << "finished post_init";
 //BBS: remove the single instance currently
@@ -10217,7 +10214,25 @@ static bool del_win_registry(HKEY hkeyHive, const wchar_t *pszVar, const wchar_t
 
 #endif // __WXMSW__
 
-void GUI_App::associate_files(std::wstring extend)
+#ifdef WIN32
+// True when the registry value under HKCU names a quoted file that still exists.
+static bool registered_file_exists(const std::wstring& key_path)
+{
+    wxLogNull quiet;
+    wxRegKey key(wxRegKey::HKCU, key_path);
+    if (!key.Exists())
+        return false;
+    wxString value = key.QueryDefaultValue();
+    if (!value.StartsWith("\""))
+        return false;
+    value = value.Mid(1).BeforeFirst('"');
+    return !value.empty() && wxFileExists(value);
+}
+#endif // WIN32
+
+// take_over: the user asked for it just now (first-start question or Preferences), so an earlier
+// "always open with" pick for the extension is removed; a routine refresh at startup leaves it alone.
+void GUI_App::associate_files(std::wstring extend, bool take_over)
 {
 #ifdef WIN32
     // MSIX: shell integration is declared in the package manifest; registry
@@ -10225,21 +10240,48 @@ void GUI_App::associate_files(std::wstring extend)
     if (is_running_in_msix())
         return;
     wchar_t app_path[MAX_PATH];
-    ::GetModuleFileNameW(nullptr, app_path, sizeof(app_path));
+    ::GetModuleFileNameW(nullptr, app_path, MAX_PATH);
 
-    std::wstring prog_path = L"\"" + std::wstring(app_path) + L"\"";
-    std::wstring prog_id = L" Orca.Slicer.1";
-    std::wstring prog_desc = L"OrcaSlicer";
-    std::wstring prog_command = prog_path + L" \"%1\"";
-    std::wstring reg_base = L"Software\\Classes";
-    std::wstring reg_extension = reg_base + L"\\." + extend;
-    std::wstring reg_prog_id = reg_base + L"\\" + prog_id;
-    std::wstring reg_prog_id_command = reg_prog_id + L"\\Shell\\Open\\Command";
+    // The Void Slicer launcher names itself in the environment. Files have to open through it, because it
+    // picks the installed version and the profile; the slicer executable alone would use another profile.
+    std::wstring target = app_path;
+    wxString launcher;
+    const bool from_launcher = wxGetEnv("VOID_SLICER_LAUNCHER", &launcher) && wxFileExists(launcher);
+    if (from_launcher)
+        target = launcher.ToStdWstring();
+
+    const std::wstring prog_id = void_prog_id(extend);
+    std::wstring type_name = extend;
+    for (auto& c : type_name)
+        c = towupper(c);
+    type_name += L" file (Void Slicer)";
+
+    const std::wstring command = L"\"" + target + L"\" \"%1\"";
+    std::wstring icon = L"\"" + target + L"\",0";
+    wxString icon_file = from_u8(Slic3r::resources_dir()) + "/images/VoidSlicer_file_" + wxString(extend) + ".ico";
+    icon_file.Replace("/", "\\");
+    if (wxFileExists(icon_file))
+        icon = L"\"" + icon_file.ToStdWstring() + L"\"";
+
+    const std::wstring base        = L"Software\\Classes\\";
+    const std::wstring command_key = base + prog_id + L"\\Shell\\Open\\Command";
+    const std::wstring icon_key    = base + prog_id + L"\\DefaultIcon";
+    // Started without the launcher (a test run, a helper tool): keep a working launcher entry as it is.
+    const bool keep_command = !from_launcher && !take_over && registered_file_exists(command_key);
+    const bool keep_icon    = !from_launcher && !take_over && registered_file_exists(icon_key);
 
     bool is_new = false;
-    is_new |= set_into_win_registry(HKEY_CURRENT_USER, reg_extension.c_str(), prog_id.c_str());
-    is_new |= set_into_win_registry(HKEY_CURRENT_USER, reg_prog_id.c_str(), prog_desc.c_str());
-    is_new |= set_into_win_registry(HKEY_CURRENT_USER, reg_prog_id_command.c_str(), prog_command.c_str());
+    is_new |= set_into_win_registry(HKEY_CURRENT_USER, (base + L"." + extend).c_str(), prog_id.c_str());
+    is_new |= set_into_win_registry(HKEY_CURRENT_USER, (base + prog_id).c_str(), type_name.c_str());
+    if (!keep_icon)
+        is_new |= set_into_win_registry(HKEY_CURRENT_USER, icon_key.c_str(), icon.c_str());
+    if (!keep_command)
+        is_new |= set_into_win_registry(HKEY_CURRENT_USER, command_key.c_str(), command.c_str());
+    if (take_over) {
+        const std::wstring choice = L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\." + extend + L"\\UserChoice";
+        if (::RegDeleteKeyW(HKEY_CURRENT_USER, choice.c_str()) == ERROR_SUCCESS)
+            is_new = true;
+    }
     if (is_new)
         // notify Windows only when any of the values gets changed
         ::SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
@@ -10251,32 +10293,49 @@ void GUI_App::disassociate_files(std::wstring extend)
 #ifdef WIN32
     if (is_running_in_msix())
         return;
-    wchar_t app_path[MAX_PATH];
-    ::GetModuleFileNameW(nullptr, app_path, sizeof(app_path));
-
-    std::wstring prog_path = L"\"" + std::wstring(app_path) + L"\"";
-    std::wstring prog_id = L" Orca.Slicer.1";
-    std::wstring prog_desc = L"OrcaSlicer";
-    std::wstring prog_command = prog_path + L" \"%1\"";
-    std::wstring reg_base = L"Software\\Classes";
-    std::wstring reg_extension = reg_base + L"\\." + extend;
-    std::wstring reg_prog_id = reg_base + L"\\" + prog_id;
-    std::wstring reg_prog_id_command = reg_prog_id + L"\\Shell\\Open\\Command";
-
+    const std::wstring prog_id = void_prog_id(extend);
     bool is_new = false;
-    is_new |= del_win_registry(HKEY_CURRENT_USER, reg_extension.c_str(), prog_id.c_str());
-
-    bool is_associate_3mf  = app_config->get("associate_3mf") == "true";
-    bool is_associate_stl  = app_config->get("associate_stl") == "true";
-    bool is_associate_step = app_config->get("associate_step") == "true";
-    if (!is_associate_3mf && !is_associate_stl && !is_associate_step)
     {
-        is_new |= del_win_registry(HKEY_CURRENT_USER, reg_prog_id.c_str(), prog_desc.c_str());
-        is_new |= del_win_registry(HKEY_CURRENT_USER, reg_prog_id_command.c_str(), prog_command.c_str());
+        wxLogNull quiet;
+        wxRegKey ext(wxRegKey::HKCU, L"Software\\Classes\\." + extend);
+        if (ext.Exists() && ext.QueryDefaultValue() == wxString(prog_id)) {
+            ext.SetValue(wxEmptyString, wxString());
+            is_new = true;
+        }
+        wxRegKey prog(wxRegKey::HKCU, L"Software\\Classes\\" + prog_id);
+        if (prog.Exists()) {
+            prog.DeleteSelf();
+            is_new = true;
+        }
     }
-
     if (is_new)
        ::SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+#endif // WIN32
+}
+
+// Asked once per profile after the first start, like other slicers do during installation.
+void GUI_App::ask_file_association()
+{
+#ifdef WIN32
+    if (is_closing() || !mainframe || !app_config)
+        return;
+    app_config->set("associate_prompt_done", "true");
+    const bool already = is_associate_files(L"3mf") && is_associate_files(L"stl");
+    if (!already) {
+        MessageDialog dlg(mainframe,
+            _L("Open 3MF and STL files with Void Slicer?\n\nDouble-clicking a 3MF or STL file will then start Void Slicer. "
+               "You can change this later in Preferences."),
+            _L("Void Slicer"), wxYES_NO | wxICON_QUESTION);
+        if (dlg.ShowModal() != wxID_YES) {
+            app_config->save();
+            return;
+        }
+    }
+    app_config->set("associate_3mf", "true");
+    app_config->set("associate_stl", "true");
+    associate_files(L"3mf", !already);
+    associate_files(L"stl", !already);
+    app_config->save();
 #endif // WIN32
 }
 

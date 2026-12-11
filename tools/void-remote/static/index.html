@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Void Remote</title>
+<meta name="theme-color" content="#15111d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Void Remote">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app" hidden>
+  <header class="top">
+    <button id="back" class="icon-btn" type="button" aria-label="Back" hidden>
+      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <h1 id="title">Jobs</h1>
+  </header>
+  <main id="main" tabindex="-1"></main>
+  <div id="sticky" class="sticky" hidden></div>
+  <nav class="tabbar" aria-label="Sections">
+    <button type="button" data-tab="jobs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Jobs</span></button>
+    <button type="button" data-tab="new"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><span>New</span></button>
+    <button type="button" data-tab="files"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg><span>PC files</span></button>
+    <button type="button" data-tab="printers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h16v8H4zM7 9V4h10v5M7 14h10v6H7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span>Printers</span></button>
+  </nav>
+</div>
+
+<section id="pair" class="pair" hidden>
+  <div class="pair-card">
+    <img src="icon-192.png" width="72" height="72" alt="">
+    <h1>Void Remote</h1>
+    <p>Enter the 6-digit code shown on your PC.</p>
+    <form id="pair-form" autocomplete="off">
+      <input id="pin" class="pin" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" maxlength="6" placeholder="••••••" aria-label="6-digit code" enterkeyhint="go">
+      <p id="pair-msg" class="msg" role="alert"></p>
+      <button class="btn primary block" type="submit">Pair this phone</button>
+    </form>
+  </div>
+</section>
+
+<div id="sheet-root"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>

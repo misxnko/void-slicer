@@ -50,7 +50,12 @@ $Csc           = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc
 $Generator     = 'Visual Studio 17 2022'
 $Config        = 'Release'
 $Documents     = [Environment]::GetFolderPath('MyDocuments')
-$BinaryInputs  = Join-Path $Documents 'PlateCycler\Application-0.18.0'   # read only: VoidSplitter\ and VoidCare\ come from here
+# Read only: VoidSplitter\ and VoidCare\ come from the newest installed version that has both.
+$BinaryInputs  = Get-ChildItem -LiteralPath (Join-Path $Documents 'PlateCycler') -Directory -Filter 'Application-*' -ErrorAction SilentlyContinue |
+    Where-Object { (Test-Path -LiteralPath (Join-Path $_.FullName 'VoidSplitter')) -and (Test-Path -LiteralPath (Join-Path $_.FullName 'VoidCare')) } |
+    Sort-Object { try { [version]($_.Name -replace '^Application-', '') } catch { [version]'0.0' } } -Descending |
+    Select-Object -First 1 -ExpandProperty FullName
+if (-not $BinaryInputs) { throw 'No installed Application-* folder with VoidSplitter and VoidCare was found in Documents\PlateCycler.' }
 $BinaryFolders = @('VoidSplitter', 'VoidCare')
 $BuildTargets  = @('OrcaSlicer_app_gui', 'slic3rutils_tests')
 
@@ -200,6 +205,40 @@ $dataDest   = Join-Path $DataDir 'orca_plugins\plugin_data\PlateCycler_Orca'
 New-Item -ItemType Directory -Force -Path $pluginDest, $dataDest | Out-Null
 Copy-Item -LiteralPath (Join-Path $RepoRoot 'platecycler\plugin\PlateCycler_Orca.py') -Destination $pluginDest -Force
 Copy-Item -LiteralPath (Join-Path $RepoRoot 'platecycler\templates\swap-templates.json') -Destination $dataDest -Force
+
+# A plugin package without .install_state.json is discovered but never loaded, so a fresh profile would
+# have no "Slice for PlateCycler". Seed the sidecar switched on, with the two grants the plugin needs
+# (its worker thread and opening its own files), so the first start neither hides the feature nor asks.
+$pluginSource  = Get-Content -LiteralPath (Join-Path $pluginDest 'PlateCycler_Orca.py') -TotalCount 30
+$pluginVersion = ($pluginSource | Select-String -Pattern '^#\s*version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
+$pluginName    = ($pluginSource | Select-String -Pattern '^#\s*name\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
+if (-not $pluginVersion -or -not $pluginName) { throw 'Could not read the PlateCycler plugin name and version from its header.' }
+$sidecar = [ordered]@{
+    installed_from    = 'local'
+    installed_version = $pluginVersion
+    plugin_name       = $pluginName
+    enabled           = $true
+    permissions       = [ordered]@{ fs_read = @(); fs_readwrite = @(); network_http = @(); network_socket = @(); process = @(); threading = @('thread'); events = @('FsReadWrite:open') }
+    capabilities      = @()
+}
+[IO.File]::WriteAllText((Join-Path $pluginDest '.install_state.json'), ($sidecar | ConvertTo-Json -Depth 4), (New-Object Text.UTF8Encoding($false)))
+
+# Optional: Bambu Lab's network plugin, so a Bambu printer works on a fresh profile without the in-app download.
+# The DLLs are Bambu Lab's own binaries and are not kept in this repository; when <Dev>\vendor\bambu-network-plugin
+# holds them they are copied into the profile seed, with the two settings that tell the slicer which one to load.
+$bambuVendor = Join-Path $DevRoot 'vendor\bambu-network-plugin'
+$bambuDll    = Get-ChildItem -LiteralPath $bambuVendor -Filter 'bambu_networking_*.dll' -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($bambuDll) {
+    $bambuDest = Join-Path $DataDir 'plugins'
+    New-Item -ItemType Directory -Force -Path $bambuDest | Out-Null
+    Copy-Item -Path (Join-Path $bambuVendor '*.dll') -Destination $bambuDest -Force
+    $bambuVersion = $bambuDll.BaseName -replace '^bambu_networking_', ''
+    $seedConf = Join-Path $DataDir 'OrcaSlicer.conf'
+    if (-not (Test-Path -LiteralPath $seedConf)) {
+        $conf = "{`n`t`"app`": {`n`t`t`"installed_networking`": true,`n`t`t`"network_plugin_version`": `"$bambuVersion`"`n`t}`n}`n"
+        [IO.File]::WriteAllText($seedConf, $conf, (New-Object Text.UTF8Encoding($false)))
+    }
+}
 
 # --------------------------------------------------------------------------
 # Launcher (run-in-place mode: no DESKTOP_INSTALL)
